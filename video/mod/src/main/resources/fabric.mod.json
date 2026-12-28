@@ -1,0 +1,21 @@
+{
+	"schemaVersion": 1,
+	"id": "record_on_death_video",
+	"version": "${version}",
+	"name": "RecordOnDeath Video",
+	"description": "Opens one Flashback replay, exports it to a video that follows the recorded player, then exits.",
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"io.github.jukey17.recordondeath.video.VideoClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "26.4.1",
+		"java": ">=25",
+		"fabric-api": "*",
+		"flashback": "0.50.0"
+	}
+}

@@ -1,0 +1,22 @@
+{
+  "minecraft": {
+    "version": "26.4.1",
+    "url": "https://piston-meta.mojang.com/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json",
+    "sha1": "2e78ccd27d8b41f8450ba452a9d47689ee544578"
+  },
+  "fabric_profile": "fabric-loader-0.20.1-26.4.1.json",
+  "mods": [
+    {
+      "name": "flashback",
+      "version": "0.50.0",
+      "url": "https://cdn.modrinth.com/data/4das1Fjq/versions/x7BfcoDE/Flashback-0.50.0-for-MC26.4.jar",
+      "sha512": "d7fb63e52d631b323e70cb9374e52948f6967c1a50d1032fa63ca70f498ad1d18669e2b4224277d9f130adeb66e84d08200c286589bac26bea8f5c8931f81701"
+    },
+    {
+      "name": "fabric-api",
+      "version": "0.170.1+26.4.1",
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/PBs6hru1/fabric-api-0.170.1%2B26.4.1.jar",
+      "sha512": "376b56e67cd1fba6d07580b5fe905e7a8ae9b624aa19ea5014cee05e077c72153f50a03b6c23dc8f3f28069c86418260149201a787eb21a7aed4c07852d0f5f4"
+    }
+  ]
+}
