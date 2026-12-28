@@ -1,5 +1,6 @@
 package io.github.jukey17.recordondeath.video;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.moulberry.flashback.FilePlayerSkin;
 import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.combo_options.AudioCodec;
@@ -17,10 +18,12 @@ import com.moulberry.flashback.state.EditorScene;
 import com.moulberry.flashback.state.EditorState;
 import com.moulberry.flashback.state.EditorStateManager;
 import com.moulberry.flashback.state.KeyframeTrack;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.api.ClientModInitializer;
@@ -60,6 +63,10 @@ public final class VideoClient implements ClientModInitializer {
 	private long startupDeadline;
 	private long openingDeadline;
 	private Instant startedAt;
+	/** How long every step took, for the log: they show what is worth making faster. */
+	private final StringBuilder times = new StringBuilder();
+	private long stepStarted = ManagementFactory.getRuntimeMXBean().getStartTime();
+	private boolean warmingUp;
 
 	@Override
 	public void onInitializeClient() {
@@ -113,6 +120,8 @@ public final class VideoClient implements ClientModInitializer {
 				case WAIT_TITLE -> {
 					if (minecraft.gui.screen() instanceof TitleScreen && minecraft.gui.overlay() == null) {
 						stage = Stage.OPENING;
+						endStep("start");
+						warnWithoutGraphicsCard();
 						openingDeadline = System.nanoTime() + OPENING_SECONDS * 1_000_000_000L;
 						Path input = settings.input();
 						minecraft.execute(() -> Flashback.openReplayWorld(input));
@@ -124,6 +133,7 @@ public final class VideoClient implements ClientModInitializer {
 						// Before settling, so the textures are loaded when the export starts.
 						applySkins();
 						stage = Stage.SETTLING;
+						endStep("open");
 						settleTicks = 0;
 					} else if (System.nanoTime() > openingDeadline) {
 						LOGGER.error("replay did not open within {} s", OPENING_SECONDS);
@@ -136,7 +146,15 @@ public final class VideoClient implements ClientModInitializer {
 					}
 				}
 				case EXPORTING -> {
+					// The export runs the ticks of the client itself. The first tick after a frame of the video ends the
+					// warm-up, so it includes the frames of one tick.
+					if (warmingUp && (Flashback.EXPORT_JOB == null || Flashback.EXPORT_JOB.progressOutOf > 0)) {
+						warmingUp = false;
+						endStep("warm-up");
+					}
 					if (Flashback.EXPORT_JOB == null) {
+						endStep("export");
+						LOGGER.info("times:{}", times);
 						finish();
 					}
 				}
@@ -202,7 +220,9 @@ public final class VideoClient implements ClientModInitializer {
 				VideoContainer.MP4, VideoCodec.H264, encoders[0], settings.bitrate(),
 				false, false, true, true, AudioCodec.AAC, settings.output(), null);
 		LOGGER.info("export with encoder {}", encoders[0]);
+		endStep("settle");
 		stage = Stage.EXPORTING;
+		warmingUp = true;
 		Flashback.EXPORT_JOB = new ExportJob(export);
 	}
 
@@ -240,6 +260,20 @@ public final class VideoClient implements ClientModInitializer {
 		}
 		return new TrackEntityKeyframe(target.getUUID(), TrackingBodyPart.HEAD, 0, settings.pitch(),
 				new Vector3d(0, settings.up(), 0), new Vector3d(0, 0, settings.back()), 0, InterpolationType.HOLD);
+	}
+
+	/** Without a driver for the graphics card Mesa falls back to the CPU, which works but is slow. */
+	private static void warnWithoutGraphicsCard() {
+		String device = RenderSystem.getDevice().getDeviceInfo().name();
+		if (!System.getenv().getOrDefault("RENDER_GPU", "").isEmpty() && device.startsWith("llvmpipe")) {
+			LOGGER.warn("RENDER_GPU is set, but the CPU draws: {}", device);
+		}
+	}
+
+	private void endStep(String name) {
+		long now = System.currentTimeMillis();
+		times.append(String.format(Locale.ROOT, " %s %.1f s", name, (now - stepStarted) / 1000.0));
+		stepStarted = now;
 	}
 
 	private void finish() {

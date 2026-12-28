@@ -148,10 +148,125 @@ class RenderTest(unittest.TestCase):
         time.sleep(3.5)
         self.assertFalse(marker.exists())
 
+    def test_the_window_is_small_and_the_video_is_not(self):
+        args = render.parse(['--replays', str(self.replays), '--videos', str(self.videos), '--width', '1920', '--height', '1080'])
+        command = render.launch_command(Path('a.zip'), Path('a.mp4'), Path('game'), 840, None, args)
+        separator = command.index('--')
+        self.assertEqual(command[command.index('--width') + 1], str(render.WINDOW[0]))
+        self.assertEqual(command[command.index('--height') + 1], str(render.WINDOW[1]))
+        self.assertIn('-Drecordondeath.video.width=1920', command[separator:])
+        self.assertIn('-Drecordondeath.video.height=1080', command[separator:])
+
+    def test_logs_the_times(self):
+        self.clip('Steve/a.zip')
+        self.assertRegex(self.run_script().stdout, r'times: client \d+\.\d s ffmpeg \d+\.\d s')
+
+    def test_a_client_without_enough_memory(self):
+        self.clip('Steve/a.zip')
+        self.launch.write_text(self.launch.read_text() + '\nimport os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n')
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('RENDER_MEMORY', result.stderr)
+        self.assertEqual((self.videos / 'Steve/a.failed').read_text(), 'exit=137\n')
+
     def test_usage_errors(self):
         for options in (['--timeout', '0'], ['--camera', 'side']):
             self.assertEqual(self.run_script(*options).returncode, 2)
         self.assertEqual(self.run_script(videos=self.root / 'missing').returncode, 2)
+
+
+class ShellTest(unittest.TestCase):
+    """render.sh with a docker that only writes down its arguments, on a machine made of files."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for name in ('bin', 'replays', 'videos', 'dev/dri', 'sys/class/drm'):
+            (self.root / name).mkdir(parents=True)
+        self.log = self.root / 'log'
+        self.log.touch()
+        self.machine(cores=8)
+        self.tool('stat', 'echo 992')
+
+    def tool(self, name, body):
+        path = self.root / 'bin' / name
+        path.write_text(f'#!/bin/sh\n{body}\n')
+        path.chmod(0o755)
+
+    def machine(self, cores):
+        self.tool('docker', f'[ "$1" = info ] && echo {cores}; printf "%s " "$@" >>"{self.log}"; echo >>"{self.log}"')
+
+    def card(self, node, driver):
+        path = self.root / 'dev/dri' / node
+        path.touch()
+        device = self.root / 'sys/class/drm' / node / 'device'
+        device.mkdir(parents=True)
+        (device / 'driver').symlink_to(f'../../../bus/pci/drivers/{driver}')
+        return str(path)
+
+    def run_shell(self, **env):
+        self.log.write_text('')
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith('RENDER_')}, 'RENDER_ROOT': str(self.root),
+               'PATH': f'{self.root / "bin"}{os.pathsep}{os.environ["PATH"]}', **env}
+        result = subprocess.run(['bash', str(SCRIPT.with_name('render.sh')), str(self.root / 'replays'), str(self.root / 'videos')],
+                                env=env, capture_output=True, text=True)
+        runs = [line for line in self.log.read_text().splitlines() if line.startswith('run ')]
+        return result, runs
+
+    def assert_refused(self, message, **env):
+        result, runs = self.run_shell(**env)
+        self.assertEqual(result.returncode, 2, env)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(runs, [])
+
+    def test_the_cpu_draws_unless_asked(self):
+        self.card('renderD128', 'amdgpu')
+        result, (skins, video) = self.run_shell()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('--device', skins + video)
+        for limit in ('--network none', '--read-only', '--cap-drop ALL', '--cpus 2 ', '--memory 8g ', 'LP_NUM_THREADS=2 '):
+            self.assertIn(limit, video)
+
+    def test_a_machine_with_one_core(self):
+        self.machine(cores=1)
+        self.assertRegex(self.run_shell()[1][1], '--cpus 1 .*LP_NUM_THREADS=1 ')
+        self.assertIn('--cpus 0.5 ', self.run_shell(RENDER_CPUS='0.5')[1][1])
+
+    def test_docker_does_not_answer(self):
+        self.tool('docker', 'exit 1')
+        self.assert_refused('')
+
+    def test_finds_the_graphics_card(self):
+        self.card('renderD128', 'nvidia')
+        node = self.card('renderD129', 'i915')
+        result, (skins, video) = self.run_shell(RENDER_GPU='1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('--device', skins)
+        self.assertIn(f'--device {node} --group-add 992 -e RENDER_GPU={node} ', video)
+        for limit in ('--network none', '--read-only', '--cap-drop ALL'):
+            self.assertIn(limit, video)
+
+    def test_a_chosen_graphics_card(self):
+        self.card('renderD128', 'amdgpu')
+        node = self.card('renderD129', 'amdgpu')
+        self.assertIn(f'--device {node} ', self.run_shell(RENDER_GPU=node)[1][1])
+
+    def test_no_usable_graphics_card(self):
+        self.assert_refused('No graphics card', RENDER_GPU='1')
+        nvidia = self.card('renderD128', 'nvidia')
+        self.assert_refused('No graphics card', RENDER_GPU='1')
+        self.assert_refused('Not a graphics card of AMD or Intel', RENDER_GPU=nvidia)
+        self.assert_refused('Not a graphics card of AMD or Intel', RENDER_GPU=self.card('renderD129', 'nouveau'))
+        node = self.card('renderD130', 'amdgpu')
+        self.tool('stat', 'exit 1')
+        self.assert_refused('', RENDER_GPU=node)
+
+    def test_only_a_render_node_is_passed_on(self):
+        dri = Path(self.card('renderD128', 'amdgpu')).parent
+        (dri / 'card0').touch()
+        for path in ('yes', '/dev/null', f'{dri}/card0', f'{dri}/renderD129', f'{dri}/renderD128/../card0'):
+            self.assert_refused('must be 1 or an existing render node', RENDER_GPU=path)
 
 
 if __name__ == '__main__':

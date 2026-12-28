@@ -44,15 +44,32 @@ The replays are written to `plugins/RecordOnDeath/replays/<player>/` and named a
 
 ## Videos
 
-`video/` turns the replays into MP4 videos that show the player from behind, with a thumbnail for each. It runs a real Minecraft client in Docker, without a graphics card or an account. This needs an x86-64 machine with 8 GB of free memory, and about 4 minutes for a replay of 60 seconds on 2 cores.
+`video/` turns the replays into MP4 videos that show the player from behind, with a thumbnail for each. It runs a real Minecraft client in Docker, without a screen or an account. It needs Linux on an x86-64 machine. A graphics card is optional:
+
+| | [CPU only](#cpu-only) | [With a graphics card](#with-a-graphics-card) |
+| --- | --- | --- |
+| Meant for | A rented server (VPS) | A server at home |
+| Setup | None, this is the default | A driver on the machine, and `RENDER_GPU=1` |
+| Free memory | 8 GB | 8 GB |
+| Example: a replay of 60 seconds | 3 minutes on 2 cores, 5 GB of memory | 50 seconds on 2 cores with the graphics of an AMD laptop processor, 4 GB of memory |
+
+The examples are from a single machine and a single replay. Yours will differ: the lines with `times:` in the log show how long each step took.
+
+Build the image and make a directory for the videos:
 
 ```bash
 docker build -t record-on-death-video video
 mkdir -p videos
-video/render.sh plugins/RecordOnDeath/replays videos
 ```
 
-Run the last command again whenever there are new replays, for example with a timer. It renders only what has no video yet: `replays/Steve/x.zip` becomes `videos/Steve/x.mp4` and `x.jpg`. A replay that cannot be rendered gets `x.failed` and is skipped until you add `--retry`.
+Then render the replays with one of these:
+
+```bash
+video/render.sh plugins/RecordOnDeath/replays videos                # CPU only
+RENDER_GPU=1 video/render.sh plugins/RecordOnDeath/replays videos   # with a graphics card
+```
+
+Run the same command again whenever there are new replays, for example with a timer. It renders only what has no video yet: `replays/Steve/x.zip` becomes `videos/Steve/x.mp4` and `x.jpg`. A replay that cannot be rendered gets `x.failed` and is skipped until you add `--retry`.
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -62,13 +79,38 @@ Run the last command again whenever there are new replays, for example with a ti
 | `--bitrate` | `6000000` | Bits per second |
 | `--timeout` | `900` | Seconds for one replay |
 
-The environment variables `RENDER_CPUS` (`2`) and `RENDER_MEMORY` (`8g`) set the limits of the container.
+| Environment variable | Default | Description |
+| --- | --- | --- |
+| `RENDER_CPUS` | `2`, or `1` on a machine with one core | Cores that the container may use |
+| `RENDER_MEMORY` | `8g` | Memory that the container may use |
+| `RENDER_GPU` | | `1` to use a graphics card |
 
 - The videos have the sounds of the game, heard from the camera, but no background music. Replays of older versions of the plugin lack the footsteps of the recorded player and the blocks they place or break.
 - Dark places are brightened.
 - The skins are downloaded from Mojang the first time and kept in `videos/.skins`. The replays are opened without network access.
 - The image must be for the same Minecraft version as the server that recorded the replays, currently 26.4.1.
 - **Do not publish the image.** It contains Minecraft and Flashback, which may not be redistributed. This repository contains neither; the build downloads them.
+
+### CPU only
+
+The CPU draws every frame, so the time depends on the cores:
+
+- In the example, 1 core took 6 minutes, 2 took 3 and 4 took 2. More than 4 helped little. Set the number with `RENDER_CPUS`.
+- `--fps 24` and `--width 960 --height 540` each saved 10 to 20%.
+- On a slow machine, raise `--timeout` when replays fail with `exit=5` or `exit=124`.
+- `exit=137` means that the memory ran out. Raise `RENDER_MEMORY` if the machine has more. In the example 4 GB were too little, also at a lower resolution.
+
+When Minecraft runs on the same machine, leave enough for it. The container gives way when the CPU is busy, but not when the memory runs out. If the machine has too few cores or too little memory, copy the replays to another one and render them there. It needs only `video/` and the replays, not the server.
+
+### With a graphics card
+
+Cards of AMD and Intel work if the machine has the driver that comes with Linux. It was tested with AMD only. NVIDIA is not supported.
+
+1. Look for the card with `ls /dev/dri`. There must be a `renderD128` or similar. If not, the driver is not loaded, for example because the kernel was started with `nomodeset`.
+2. Render with `RENDER_GPU=1`. It stops with a message if there is no card that it can use.
+3. Check the line `Using graphics device:` in the log. It has the name of the card. If it says `llvmpipe`, the CPU drew the video.
+
+To choose one of several cards, set `RENDER_GPU` to its path, such as `/dev/dri/renderD129`.
 
 ## For other plugins
 
