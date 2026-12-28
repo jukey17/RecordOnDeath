@@ -63,7 +63,8 @@ Run the last command again whenever there are new replays, for example with a ti
 
 The environment variables `RENDER_CPUS` (`2`) and `RENDER_MEMORY` (`8g`) set the limits of the container.
 
-- The videos have no sound. Dark places are brightened.
+- The videos have the sounds of the game, heard from the camera, but no background music. Of the recorded player's own sounds, only some can be heard, such as being hurt and dying. Their footsteps and the blocks they place or break are missing.
+- Dark places are brightened.
 - The skins are downloaded from Mojang the first time and kept in `videos/.skins`. The replays are opened without network access.
 - The image must be for the same Minecraft version as the server that recorded the replays, currently 26.4.1.
 - **Do not publish the image.** It contains Minecraft and Flashback, which may not be redistributed. This repository contains neither; the build downloads them.

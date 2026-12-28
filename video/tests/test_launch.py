@@ -198,6 +198,29 @@ class CommandTest(unittest.TestCase):
         return launch.command(self.cache, self.root / 'game', Path('/java'), os_name, list(properties),
                               lock_path=self.lock, width=640, height=360)
 
+    def test_fetch_gets_the_sounds_but_not_the_music(self):
+        names = ['minecraft/sounds.json', 'minecraft/sounds/mob/cow/hurt1.ogg', 'minecraft/sounds/music/menu/menu1.ogg', 'minecraft/lang/ja_jp.json']
+        index = json.dumps({'objects': {name: {'hash': sha1(name.encode()), 'size': 1} for name in names}}).encode()
+        version = json.loads((self.cache / 'versions' / '26.4.1.json').read_text())
+        version['downloads']['client']['url'] = 'https://piston-data.mojang.com/client.jar'
+        version['assetIndex'].update(url='https://piston-meta.mojang.com/34.json', sha1=sha1(index))
+        data = json.dumps(version).encode()
+        (self.cache / 'versions' / '26.4.1.json').write_bytes(data)
+        lock = json.loads(self.lock.read_text())
+        lock['minecraft']['sha1'] = sha1(data)
+        self.lock.write_text(json.dumps(lock))
+        (self.cache / 'assets/indexes').mkdir(parents=True)
+        (self.cache / 'assets/indexes/34.json').write_bytes(index)
+        fetched = []
+
+        def response(request):
+            fetched.append(request.full_url.rsplit('/', 1)[1])
+            name = next(name for name in names if sha1(name.encode()) == fetched[-1])
+            return FakeResponse(name.encode(), request.full_url)
+        with patch.object(launch, '_open', side_effect=response):
+            launch.fetch(self.cache, 'linux', self.lock)
+        self.assertEqual(sorted(fetched), sorted(sha1(name.encode()) for name in names if '/music/' not in name))
+
     def test_offline_linux_command(self):
         cmd = self.build(properties=['-Drecordondeath.video.input=/in/replay.zip'])
         self.assertEqual(cmd[0], '/java')
@@ -275,6 +298,8 @@ class GameDirTest(unittest.TestCase):
         options = (game / 'options.txt').read_text().splitlines()
         self.assertIn('onboardAccessibility:false', options)
         self.assertIn('gamma:1.0', options)
+        self.assertIn('soundCategory_master:1.0', options)
+        self.assertIn('soundCategory_music:0.0', options)
         launch.prepare_game_dir(game, self.cache, self.lock, self.mod)
 
     def test_game_dir_made_before_gets_the_gamma(self):
@@ -286,6 +311,15 @@ class GameDirTest(unittest.TestCase):
         options = (game / 'options.txt').read_text().splitlines()
         self.assertEqual([line for line in options if line.startswith('gamma:')], ['gamma:1.0'])
         self.assertIn('renderDistance:6', options)
+
+    def test_game_dir_made_before_gets_the_sound(self):
+        game = self.root / 'game'
+        game.mkdir()
+        (game / launch.GAME_DIR_MARKER).touch()
+        (game / 'options.txt').write_text('soundCategory_master:0.0\n')
+        launch.prepare_game_dir(game, self.cache, self.lock, self.mod)
+        options = (game / 'options.txt').read_text().splitlines()
+        self.assertEqual([line for line in options if line.startswith('soundCategory_master:')], ['soundCategory_master:1.0'])
 
     def test_foreign_directory_keeps_its_mods(self):
         game = self.root / 'minecraft'

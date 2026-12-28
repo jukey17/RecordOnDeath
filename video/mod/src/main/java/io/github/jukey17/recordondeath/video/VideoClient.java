@@ -2,6 +2,7 @@ package io.github.jukey17.recordondeath.video;
 
 import com.moulberry.flashback.FilePlayerSkin;
 import com.moulberry.flashback.Flashback;
+import com.moulberry.flashback.combo_options.AudioCodec;
 import com.moulberry.flashback.combo_options.ExportProjection;
 import com.moulberry.flashback.combo_options.TrackingBodyPart;
 import com.moulberry.flashback.combo_options.VideoCodec;
@@ -199,7 +200,7 @@ public final class VideoClient implements ClientModInitializer {
 				settings.width(), settings.height(), 0, server.getTotalReplayTicks(),
 				ExportProjection.PERSPECTIVE, 1.0f, settings.fps(), true, false,
 				VideoContainer.MP4, VideoCodec.H264, encoders[0], settings.bitrate(),
-				false, false, true, false, null, settings.output(), null);
+				false, false, true, true, AudioCodec.AAC, settings.output(), null);
 		LOGGER.info("export with encoder {}", encoders[0]);
 		stage = Stage.EXPORTING;
 		Flashback.EXPORT_JOB = new ExportJob(export);
