@@ -1,11 +1,15 @@
 import base64
+import email.message
 import http.client
+import io
 import json
 from pathlib import Path
 import struct
 import sys
 import tempfile
 import unittest
+import urllib.request
+import urllib.response
 import uuid
 import zipfile
 import zlib
@@ -14,9 +18,9 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import skins  # noqa: E402
 
-STEVE = uuid.UUID('630a8938-748c-4277-adc2-abfd6502d5cf')
+STEVE = uuid.UUID('00112233-4455-6677-8899-aabbccddeeff')
 ALEX = uuid.UUID('0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0')
-SKIN_ID = 'd9710a4f29e2b4d483dea4467ed4b7a1a37cb4bfb3549620be1f547bd9659759'
+SKIN_ID = '0123456789abcdef' * 4
 CAPE_ID = 'ab' * 32
 ALEX_ID = 'cd' * 32
 
@@ -35,7 +39,7 @@ def png(width, height, color_type=6, rows=None, extra=b'', iend=b'', split=False
 
 
 def textures(player, skin, model=None, cape=None, scheme='http', host='textures.minecraft.net', name='x'):
-    data = {'timestamp': 1797611793039, 'profileId': player.hex, 'profileName': name, 'signatureRequired': True,
+    data = {'timestamp': 1767225600000, 'profileId': player.hex, 'profileName': name, 'signatureRequired': True,
             'textures': {'SKIN': {'url': f'{scheme}://{host}/texture/{skin}'}}}
     if model:
         data['textures']['SKIN']['metadata'] = {'model': model}
@@ -100,32 +104,38 @@ class SkinsTest(unittest.TestCase):
         good = png(64, 64)
         bad_crc = good[:40] + bytes([good[40] ^ 1]) + good[41:]
         cases = {
-            'size': png(32, 32), 'cape size for a skin': png(128, 64), 'not png': b'GIF89a' + good[6:],
-            'crc': bad_crc, 'truncated': good[:-5], 'trailing': good + b'x',
-            'too large': good[:-12] + b'\x00' * skins.IMAGE_LIMIT,
-            'short data': png(64, 64, rows=b'\x00' * 10), 'long data': png(64, 64, rows=b'\x00' * (257 * 64 + 1)),
-            'bad filter': png(64, 64, rows=b''.join(b'\x09' + b'\x00' * 256 for _ in range(64))),
-            'palette': png(64, 64, color_type=3, rows=b''.join(b'\x00' + b'\x00' * 64 for _ in range(64))),
-            'second IHDR': png(64, 64, extra=chunk(b'IHDR', struct.pack('>IIBBBBB', 64, 32, 8, 6, 0, 0, 0))),
-            'unknown critical chunk': png(64, 64, extra=chunk(b'XYZW', b'1')),
-            'IEND with data': png(64, 64, iend=b'x'),
-            'split IDAT': png(64, 64, split=True, extra=chunk(b'tEXt', b'a\x00b')),
-            'data after the stream': png(64, 64, tail=b'junk'),
+            'size': ('unexpected size', png(32, 32)),
+            'larger skin': ('unexpected size', png(128, 64)),
+            'not png': ('not a PNG', b'GIF89a' + good[6:]),
+            'crc': ('bad chunk CRC', bad_crc),
+            'truncated': ('truncated chunk', good[:-5]),
+            'trailing': ('truncated chunk', good + b'x'),
+            'chunk after IEND': ('data after IEND', good + chunk(b'tEXt', b'a\x00b')),
+            'too large': ('image too large', good[:-12] + b'\x00' * skins.IMAGE_LIMIT),
+            'short data': ('does not match the size', png(64, 64, rows=b'\x00' * 10)),
+            'long data': ('does not match the size', png(64, 64, rows=b'\x00' * (257 * 64 + 1))),
+            'bad filter': ('bad row filter', png(64, 64, rows=b''.join(b'\x09' + b'\x00' * 256 for _ in range(64)))),
+            'palette': ('unsupported PNG format', png(64, 64, color_type=3, rows=b''.join(b'\x00' + b'\x00' * 64 for _ in range(64)))),
+            'second IHDR': ('bad chunk layout', png(64, 64, extra=chunk(b'IHDR', struct.pack('>IIBBBBB', 64, 32, 8, 6, 0, 0, 0)))),
+            'unknown critical chunk': ('unknown critical chunk', png(64, 64, extra=chunk(b'XYZW', b'1'))),
+            'IEND with data': ('bad chunk layout', png(64, 64, iend=b'x')),
+            'split IDAT': ('not consecutive', png(64, 64, split=True, extra=chunk(b'tEXt', b'a\x00b'))),
+            'data after the stream': ('does not match the size', png(64, 64, tail=b'junk')),
         }
-        for label, data in cases.items():
-            with self.subTest(label), self.assertRaises(ValueError):
+        for label, (message, data) in cases.items():
+            with self.subTest(label), self.assertRaisesRegex(ValueError, message):
                 skins.check_png(data, skins.SKIN_SIZES)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'unexpected size'):
             skins.check_png(png(64, 64), skins.CAPE_SIZES)
         # Ancillary chunks and IDAT split over consecutive chunks are fine.
         skins.check_png(png(64, 64, extra=chunk(b'tEXt', b'a\x00b')), skins.SKIN_SIZES)
         skins.check_png(png(64, 64, split=True), skins.SKIN_SIZES)
 
     def test_saves_every_player_with_model_and_cape(self):
-        self.clip('Steve-20261218T163821Z.zip', textures(STEVE, SKIN_ID, 'slim', CAPE_ID),
+        self.clip('2026-01-02_03-04-05-006.zip', textures(STEVE, SKIN_ID, 'slim', CAPE_ID),
                   textures(ALEX, ALEX_ID), textures(STEVE, SKIN_ID, 'slim', CAPE_ID))
         self.assertTrue(self.save())
-        target = self.skins / 'Steve/Steve-20261218T163821Z'
+        target = self.skins / 'Steve/2026-01-02_03-04-05-006'
         self.assertEqual(self.manifest(target.name), {'players': [
             {'uuid': str(STEVE), 'name': 'x', 'skin': f'{STEVE.hex}.png', 'model': 'slim', 'cape': f'{STEVE.hex}-cape.png'},
             {'uuid': str(ALEX), 'name': 'x', 'skin': f'{ALEX.hex}.png', 'model': 'wide', 'cape': None}]})
@@ -180,27 +190,68 @@ class SkinsTest(unittest.TestCase):
         self.assertTrue(self.save())
         self.assertEqual(len(self.manifest('b')['players']), 1)
 
-    def test_download_errors_are_os_errors(self):
-        class Response:
-            status = 200
+    def download(self, *responses):
+        """What skins.download returns when the host answers with the (status, headers, body), and the URLs it asked for."""
+        requested = []
+        answers = iter(responses)
 
-            def __enter__(self):
-                return self
+        class Host(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+            def https_open(self, request):
+                requested.append(request.full_url)
+                status, headers, body = next(answers)
+                message = email.message.Message()
+                for name, value in headers.items():
+                    message[name] = value
+                response = urllib.response.addinfourl(body, message, request.full_url, status)
+                response.msg = 'x'
+                return response
 
-            def __exit__(self, *args):
-                return False
+            # Nothing reaches the network, also when the URL is wrong.
+            http_open = https_open
 
-            def read(self, size):
+        build_opener = urllib.request.build_opener
+        with patch('urllib.request.build_opener', lambda *handlers: build_opener(*handlers, Host)):
+            try:
+                return skins.download(SKIN_ID, 5), requested
+            except (OSError, ValueError) as exc:
+                return exc, requested
+
+    def test_download(self):
+        url = f'https://textures.minecraft.net/texture/{SKIN_ID}'
+        self.assertEqual(self.download((200, {}, io.BytesIO(b'image'))), (b'image', [url]))
+
+    def test_download_follows_no_redirect(self):
+        for location in ('https://evil.example/x', f'https://textures.minecraft.net/texture/{ALEX_ID}'):
+            with self.subTest(location):
+                error, requested = self.download((302, {'Location': location}, io.BytesIO()), (200, {}, io.BytesIO(b'image')))
+                self.assertIsInstance(error, OSError)
+                self.assertIn('redirect refused', str(error))
+                self.assertEqual(len(requested), 1)
+
+    def test_download_errors(self):
+        class Interrupted(io.BytesIO):
+            def read(self, *args):
                 raise http.client.IncompleteRead(b'part')
 
-        class Opener:
-            def open(self, request, timeout):
-                self.request = request
-                return Response()
-        opener = Opener()
-        with patch('urllib.request.build_opener', return_value=opener), self.assertRaises(OSError):
-            skins.download(SKIN_ID, 5)
-        self.assertEqual(opener.request.full_url, f'https://textures.minecraft.net/texture/{SKIN_ID}')
+        for message, status, body in (('404', 404, io.BytesIO()), ('HTTP 204', 204, io.BytesIO()), ('IncompleteRead', 200, Interrupted())):
+            with self.subTest(message):
+                error, _ = self.download((status, {}, body))
+                self.assertIsInstance(error, OSError)
+                self.assertIn(message, str(error))
+
+    def test_download_refuses_more_than_the_limit(self):
+        read = []
+
+        class Large(io.BytesIO):
+            def read(self, *args):
+                read.append(super().read(*args))
+                return read[-1]
+
+        error, _ = self.download((200, {}, Large(b'x' * (4 * skins.IMAGE_LIMIT))))
+        self.assertIsInstance(error, ValueError)
+        self.assertIn('image too large', str(error))
+        self.assertLess(sum(map(len, read)), 2 * skins.IMAGE_LIMIT)
+        self.assertEqual(len(self.download((200, {}, io.BytesIO(b'x' * skins.IMAGE_LIMIT)))[0]), skins.IMAGE_LIMIT)
 
     def test_a_broken_replay_does_not_stop_the_others(self):
         (self.run_dir / 'broken.zip').write_bytes(b'not a zip')
