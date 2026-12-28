@@ -11,6 +11,9 @@
 			"io.github.jukey17.recordondeath.video.VideoClient"
 		]
 	},
+	"mixins": [
+		"record_on_death_video.mixins.json"
+	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
 		"minecraft": "26.4.1",

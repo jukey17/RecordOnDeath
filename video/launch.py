@@ -31,8 +31,8 @@ ALLOWED_HOSTS = {
     'resources.download.minecraft.net', 'maven.fabricmc.net', 'cdn.modrinth.com',
 }
 USER_AGENT = 'record-on-death-video/0.1'
-# Sounds are not exported (no audio track), so the largest part of the assets is skipped.
-SKIPPED_ASSET_PREFIXES = ('minecraft/sounds/', 'minecraft/sounds.json')
+# The background music is not in the videos, because a replay does not say what was playing. It is more than half of the assets.
+SKIPPED_ASSET_PREFIXES = ('minecraft/sounds/music/',)
 OFFLINE_NAME = 'ReplayRender'
 OFFLINE_UUID = '00000000-0000-4000-8000-000000000000'
 HASHES = {40: 'sha1', 64: 'sha256', 128: 'sha512'}
@@ -336,10 +336,11 @@ def prepare_game_dir(game_dir, cache, lock, mod):
             'pauseOnLostFocus:false\n'
             'renderDistance:12\n'
             'simulationDistance:8\n'
-            'soundCategory_master:0.0\n'
             'narrator:0\n'
         )
     set_option(options, 'gamma', GAMMA)
+    set_option(options, 'soundCategory_master', '1.0')
+    set_option(options, 'soundCategory_music', '0.0')
 
 
 def set_option(options, key, value):

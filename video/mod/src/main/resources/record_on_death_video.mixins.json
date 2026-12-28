@@ -1,0 +1,11 @@
+{
+	"required": true,
+	"package": "io.github.jukey17.recordondeath.video.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"ClientLevelMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
