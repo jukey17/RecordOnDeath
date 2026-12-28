@@ -1,0 +1,5 @@
+name: RecordOnDeath
+version: '${version}'
+main: io.github.jukey17.recordondeath.RecordOnDeathPlugin
+api-version: '26.4'
+description: Saves a replay of the last moments before every death.

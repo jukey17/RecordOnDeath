@@ -25,7 +25,26 @@ allprojects {
 	}
 }
 
+evaluationDependsOn(':recorder')
+
+dependencies {
+	implementation project(':recorder')
+	compileOnly "io.papermc.paper:paper-api:${providers.gradleProperty('paperApi').get()}"
+	testImplementation "io.papermc.paper:paper-api:${providers.gradleProperty('paperApi').get()}"
+	testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.1.3'
+}
+
+processResources {
+	def version = project.version
+	inputs.property 'version', version
+	filesMatching('paper-plugin.yml') {
+		expand 'version': version
+	}
+}
+
 jar {
+	from(project(':recorder').sourceSets.main.output)
 	from(file('LICENSE')) {
 		into 'META-INF'
 	}

@@ -1,0 +1,6 @@
+# How much a replay shows before the death, in seconds, from 5 to 600. A replay is up to 10 seconds longer.
+# Everyone's last moments are kept in memory, so this decides how much of it is used.
+seconds: 60
+
+# How many replays are kept for each player. The oldest are deleted. 0 keeps all.
+replays-per-player: 50
