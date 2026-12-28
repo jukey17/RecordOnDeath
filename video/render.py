@@ -32,6 +32,9 @@ import replays  # noqa: E402
 THUMBNAIL_BEFORE_END = 5.0
 # Reserved from the limit of a replay for ffmpeg (seconds each for a replay of 60 s).
 POST_PROCESSING = 60
+# The size of the window, which nobody sees. The video has a size of its own; a small window only makes the time until
+# the export shorter, because the client also draws while it opens the replay.
+WINDOW = (320, 240)
 # Passed on to the client, which checks them (Settings.java).
 CLIENT_OPTIONS = ('camera', 'back', 'up', 'pitch', 'fps', 'bitrate')
 
@@ -70,7 +73,7 @@ def launch_command(replay, output, game_dir, timeout, skins, args):
         return [override, str(replay), str(output), *properties]
     return ['python3', '-I', str(HERE / 'launch.py'), 'run', '--cache', '/opt/client', '--game-dir', str(game_dir),
             '--java', shutil.which('java') or 'java', '--mod', str(HERE / 'record-on-death-video.jar'), '--os', 'linux',
-            '--width', str(args.width), '--height', str(args.height), '--', *properties]
+            '--width', str(WINDOW[0]), '--height', str(WINDOW[1]), '--', *properties]
 
 
 def ffmpeg(*args):
@@ -112,7 +115,8 @@ def publish(source, target):
 
 def render(replay, video, skins, args):
     """Render one replay within args.timeout seconds in all. Returns 0 on success, otherwise an exit code to record."""
-    deadline = time.monotonic() + args.timeout
+    started = time.monotonic()
+    deadline = started + args.timeout
 
     def remaining():
         return max(1.0, deadline - time.monotonic())
@@ -124,6 +128,7 @@ def render(replay, video, skins, args):
         rc = run_group(launch_command(replay, raw, tmp / 'game', client_timeout, skins, args), remaining())
         if rc != 0:
             return rc
+        client_done = time.monotonic()
         if not replays.is_file(raw):
             return 4
         rc = run_group(ffmpeg('-loglevel', 'error', '-i', raw, '-map', '0', '-c', 'copy', '-movflags', '+faststart', web), remaining())
@@ -141,6 +146,7 @@ def render(replay, video, skins, args):
             # The video is still worth having without a thumbnail.
             warn(f'thumbnail failed for {replay}: {exc}')
         publish(web, video)
+        log(f'times: client {client_done - started:.1f} s ffmpeg {time.monotonic() - client_done:.1f} s')
     return 0
 
 

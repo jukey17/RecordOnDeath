@@ -44,7 +44,7 @@ The replays are written to `plugins/RecordOnDeath/replays/<player>/` and named a
 
 ## Videos
 
-`video/` turns the replays into MP4 videos that show the player from behind, with a thumbnail for each. It runs a real Minecraft client in Docker, without a graphics card or an account. This needs an x86-64 machine with 8 GB of free memory, and about 4 minutes for a replay of 60 seconds on 2 cores.
+`video/` turns the replays into MP4 videos that show the player from behind, with a thumbnail for each. It runs a real Minecraft client in Docker, without a graphics card or an account. This needs an x86-64 machine with 8 GB of free memory, and about 3 minutes for a replay of 60 seconds on 2 cores.
 
 ```bash
 docker build -t record-on-death-video video
@@ -63,6 +63,14 @@ Run the last command again whenever there are new replays, for example with a ti
 | `--timeout` | `900` | Seconds for one replay |
 
 The environment variables `RENDER_CPUS` (`2`) and `RENDER_MEMORY` (`8g`) set the limits of the container.
+
+To make it faster:
+
+- Allow more cores with `RENDER_CPUS`: 4 cores take about 2 minutes instead of 3. More than 4 help little.
+- Draw less with `--fps 24` or `--width 960 --height 540`. Each saves 10 to 20%.
+- Draw with a graphics card of AMD or Intel: set `RENDER_GPU` to its render node, such as `/dev/dri/renderD128`. This is experimental. The log says `Using graphics device: llvmpipe` when the CPU draws nevertheless.
+
+The log also has the time that each step took, in the lines with `times:`.
 
 - The videos have the sounds of the game, heard from the camera, but no background music. Replays of older versions of the plugin lack the footsteps of the recorded player and the blocks they place or break.
 - Dark places are brightened.

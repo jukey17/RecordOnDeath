@@ -148,10 +148,70 @@ class RenderTest(unittest.TestCase):
         time.sleep(3.5)
         self.assertFalse(marker.exists())
 
+    def test_the_window_is_small_and_the_video_is_not(self):
+        args = render.parse(['--replays', str(self.replays), '--videos', str(self.videos), '--width', '1920', '--height', '1080'])
+        command = render.launch_command(Path('a.zip'), Path('a.mp4'), Path('game'), 840, None, args)
+        separator = command.index('--')
+        self.assertEqual(command[command.index('--width') + 1], str(render.WINDOW[0]))
+        self.assertEqual(command[command.index('--height') + 1], str(render.WINDOW[1]))
+        self.assertIn('-Drecordondeath.video.width=1920', command[separator:])
+        self.assertIn('-Drecordondeath.video.height=1080', command[separator:])
+
+    def test_logs_the_times(self):
+        self.clip('Steve/a.zip')
+        self.assertRegex(self.run_script().stdout, r'times: client \d+\.\d s ffmpeg \d+\.\d s')
+
     def test_usage_errors(self):
         for options in (['--timeout', '0'], ['--camera', 'side']):
             self.assertEqual(self.run_script(*options).returncode, 2)
         self.assertEqual(self.run_script(videos=self.root / 'missing').returncode, 2)
+
+
+class ShellTest(unittest.TestCase):
+    """render.sh with a docker that only writes down its arguments."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for name in ('bin', 'replays', 'videos'):
+            (self.root / name).mkdir()
+        self.log = self.root / 'log'
+        self.log.touch()
+        for name, body in {'docker': f'printf "%s " "$@" >>"{self.log}"; echo >>"{self.log}"', 'stat': 'echo 992'}.items():
+            tool = self.root / 'bin' / name
+            tool.write_text(f'#!/bin/sh\n{body}\n')
+            tool.chmod(0o755)
+
+    def run_shell(self, **env):
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith('RENDER_')},
+               'PATH': f'{self.root / "bin"}{os.pathsep}{os.environ["PATH"]}', **env}
+        result = subprocess.run(['bash', str(SCRIPT.with_name('render.sh')), str(self.root / 'replays'), str(self.root / 'videos')],
+                                env=env, capture_output=True, text=True)
+        runs = [line for line in self.log.read_text().splitlines() if line.startswith('run ')]
+        return result, runs
+
+    def test_without_a_graphics_card(self):
+        result, runs = self.run_shell()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(runs), 2)
+        self.assertNotIn('--device', ' '.join(runs))
+
+    def test_only_the_render_container_gets_the_graphics_card(self):
+        result, (skins, video) = self.run_shell(RENDER_GPU='/dev/dri/renderD128')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('--device', skins)
+        self.assertIn('--device /dev/dri/renderD128 --group-add 992 -e RENDER_GPU=/dev/dri/renderD128 ', video)
+        for limit in ('--network none', '--read-only', '--cap-drop ALL'):
+            self.assertIn(limit, video)
+
+    def test_a_wrong_graphics_card_is_refused(self):
+        for path in ('/dev/null', '/dev/dri/card0', '/dev/dri/renderD128/../card0', str(self.log)):
+            result, runs = self.run_shell(RENDER_GPU=path)
+            self.assertEqual(result.returncode, 2, path)
+            self.assertEqual(runs, [])
+        (self.root / 'bin/stat').write_text('#!/bin/sh\nexit 1\n')
+        self.assertEqual(self.run_shell(RENDER_GPU='/dev/dri/renderD128')[0].returncode, 2)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-# Renders Flashback replays to mp4 with a real Minecraft client, on the CPU (Xvfb + Mesa llvmpipe).
+# Renders Flashback replays to mp4 with a real Minecraft client and without a screen, on the CPU (Mesa llvmpipe) or on a graphics card.
 # Do not publish the image: it contains Minecraft and Flashback, which may not be redistributed.
 # Minecraft 26.4.1 ships Linux natives for x86_64 only, so the image is linux/amd64.
 FROM eclipse-temurin:25-jre@sha256:945247f9d092703e0c6be92243ef3c51640229e23ab34d353c8dcdc73e6cd4e6 AS fetch
@@ -12,16 +12,16 @@ COPY mod/ /build/mod/
 RUN cd /build/mod && FLASHBACK_JAR=/build/flashback.jar gradle --no-daemon -q build && cp build/libs/record-on-death-video-*.jar /build/record-on-death-video.jar
 
 FROM eclipse-temurin:25-jre@sha256:945247f9d092703e0c6be92243ef3c51640229e23ab34d353c8dcdc73e6cd4e6
-# SDL3 (bundled by LWJGL) needs the X11 client libraries; Mesa provides software OpenGL.
+# Mesa provides OpenGL, in software and for graphics cards of AMD and Intel.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 ffmpeg xvfb libgl1 libegl1 libgl1-mesa-dri libglx-mesa0 \
-      libx11-6 libxext6 libxrandr2 libxcursor1 libxi6 libxss1 libxfixes3 libxkbcommon0 \
+      python3 ffmpeg libgl1 libegl1 libgl1-mesa-dri \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=fetch /opt/client /opt/client
 COPY --from=build /build/record-on-death-video.jar /opt/video/
 COPY launch.py fetch.json fabric-loader-0.20.1-26.4.1.json entrypoint.sh replays.py skins.py render.py /opt/video/
 RUN chmod 755 /opt/video/entrypoint.sh && useradd --uid 10790 --create-home render
 USER render
-# SDL picks GLX by default and finds no matching visual on Xvfb; EGL works with llvmpipe.
-ENV LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe SDL_VIDEO_FORCE_EGL=1
+# SDL draws off screen with EGL, so there is no X server. That works with a graphics card, too, which Xvfb does not.
+# entrypoint.sh removes the first two for a graphics card.
+ENV LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe SDL_VIDEO_DRIVER=offscreen
 ENTRYPOINT ["/opt/video/entrypoint.sh"]
