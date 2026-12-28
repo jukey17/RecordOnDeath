@@ -1,0 +1,60 @@
+name: Release
+
+# Publishes a GitHub Release with the built jar when main has a version in
+# gradle.properties that has no tag yet and is no -SNAPSHOT. Other pushes are only built and tested.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - run: ./gradlew build
+      - run: python3 -m unittest discover -s video/tests
+      - run: shellcheck video/*.sh
+      - name: Publish the version if it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          if [ -z "$version" ]; then
+            echo "::error::gradle.properties has no version"
+            exit 1
+          fi
+          case "$version" in *-SNAPSHOT)
+            echo "$version is not published" >> "$GITHUB_STEP_SUMMARY"
+            exit 0 ;;
+          esac
+          tag="v$version"
+          # The tag is created together with the release, so a tag means it is published.
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -qxF "refs/tags/$tag" <<< "$tags"; then
+            echo "$tag is already published" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cd build/libs
+          jar="RecordOnDeath-$version.jar"
+          sha256sum "$jar" > "$jar.sha256"
+          # A version with a hyphen, such as 0.2.0-beta.1, is a pre-release.
+          prerelease=false
+          case "$version" in *-*) prerelease=true ;; esac
+          gh release create "$tag" "$jar" "$jar.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
+            --generate-notes --prerelease="$prerelease"
+          echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
