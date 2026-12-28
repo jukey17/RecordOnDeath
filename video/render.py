@@ -11,7 +11,8 @@ The two directories may be the same one. Skins are read from where skins.py put 
 
 RENDER_LAUNCH, RENDER_FFMPEG replace the commands for tests.
 Exit codes: 0 every replay rendered (or nothing to do), 1 a replay failed, 2 usage error.
-In .failed: 3 the replay did not open, 4 no video, 5 or 124 timeout, 6 error, 7 no title screen, 8 ffmpeg failed.
+In .failed: 3 the replay did not open, 4 no video, 5 or 124 timeout, 6 error, 7 no title screen, 8 ffmpeg failed,
+137 killed, most likely because the memory ran out.
 """
 import argparse
 import os
@@ -35,6 +36,8 @@ POST_PROCESSING = 60
 # The size of the window, which nobody sees. The video has a size of its own; a small window only makes the time until
 # the export shorter, because the client also draws while it opens the replay.
 WINDOW = (320, 240)
+# Exit codes of a client that got SIGKILL: launch.py was killed, or passed on the -9 of the client, or a shell did.
+KILLED = (-9, 247, 137)
 # Passed on to the client, which checks them (Settings.java).
 CLIENT_OPTIONS = ('camera', 'back', 'up', 'pitch', 'fps', 'bitrate')
 
@@ -126,6 +129,9 @@ def render(replay, video, skins, args):
         client_timeout = max(10, args.timeout - POST_PROCESSING)
         # The client stops itself at its own deadline; this is the backstop for a hung client.
         rc = run_group(launch_command(replay, raw, tmp / 'game', client_timeout, skins, args), remaining())
+        if rc in KILLED:
+            warn('the client was killed, most likely because the memory ran out: see RENDER_MEMORY in README.md')
+            return 137
         if rc != 0:
             return rc
         client_done = time.monotonic()
