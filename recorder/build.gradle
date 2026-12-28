@@ -9,3 +9,8 @@ dependencies {
 	testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.1.3'
 }
+
+// The logging of the server writes to logs/ in the directory where it runs.
+tasks.named('test') {
+	workingDir = temporaryDir
+}
