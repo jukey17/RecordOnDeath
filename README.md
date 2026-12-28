@@ -68,7 +68,7 @@ To make it faster:
 
 - Allow more cores with `RENDER_CPUS`: 4 cores take about 2 minutes instead of 3. More than 4 help little.
 - Draw less with `--fps 24` or `--width 960 --height 540`. Each saves 10 to 20%.
-- Draw with a graphics card of AMD or Intel: set `RENDER_GPU` to its render node, such as `/dev/dri/renderD128`. This is experimental. The log says `Using graphics device: llvmpipe` when the CPU draws nevertheless.
+- Draw with a graphics card of AMD or Intel: set `RENDER_GPU` to its render node, such as `/dev/dri/renderD128`. With one built into an AMD processor, the replay takes less than a minute on 2 cores. Intel is not tested. The log says `Using graphics device: llvmpipe` when the CPU draws nevertheless.
 
 The log also has the time that each step took, in the lines with `times:`.
 

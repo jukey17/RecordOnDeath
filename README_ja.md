@@ -68,7 +68,7 @@ video/render.sh plugins/RecordOnDeath/replays videos
 
 - `RENDER_CPUS` で、使うコアを増やす。4コアでは、約3分が約2分になります。4コアより増やしても、あまり速くなりません。
 - `--fps 24` や `--width 960 --height 540` で、描く量を減らす。それぞれ10〜20%短くなります。
-- AMDかIntelのグラフィックボードで描く。`RENDER_GPU` に、`/dev/dri/renderD128` のようなレンダーノードを指定します。これは試験的な機能です。それでもCPUで描いているときは、ログに `Using graphics device: llvmpipe` と出ます。
+- AMDかIntelのグラフィックボードで描く。`RENDER_GPU` に、`/dev/dri/renderD128` のようなレンダーノードを指定します。AMDのCPUに内蔵されたGPUでは、2コアで1分もかかりません。Intelでは試していません。それでもCPUで描いているときは、ログに `Using graphics device: llvmpipe` と出ます。
 
 ログの `times:` の行には、段階ごとにかかった時間が出ます。
 
