@@ -22,22 +22,34 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSwingAnimationPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.craftbukkit.inventory.CraftItemType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.world.GenericGameEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.plugin.Plugin;
 
@@ -178,6 +190,58 @@ public final class ReplayRecorder implements AutoCloseable {
 				InteractionHand hand = event.getHand() == EquipmentSlot.OFF_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
 				recording.add(new ClientboundSwingAnimationPacket(player, hand, player.getItemInHand(hand).getAttackAnimation()));
 			}
+		}
+
+		/** Of all entities, so it has to be quick. The sound has been made already, even when the event is cancelled. */
+		@EventHandler(priority = EventPriority.MONITOR)
+		void onGameEvent(GenericGameEvent event) {
+			if (event.getEntity() instanceof Player player && !event.isAsynchronous()) {
+				var at = event.getLocation();
+				sounds(player, own -> OwnSounds.of(event.getEvent(), own, new BlockPos(at.getBlockX(), at.getBlockY(), at.getBlockZ())));
+			}
+		}
+
+		@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+		void onPlace(BlockPlaceEvent event) {
+			if (event.canBuild()) {
+				sounds(event.getPlayer(), player -> OwnSounds.placing(player.level(), position(event.getBlockPlaced()), CraftItemType.bukkitToMinecraft(event.getItemInHand().getType())));
+			}
+		}
+
+		@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+		void onBreak(BlockBreakEvent event) {
+			sounds(event.getPlayer(), player -> List.of(OwnSounds.breaking(player.level(), position(event.getBlock()))));
+		}
+
+		@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+		void onBucketFill(PlayerBucketFillEvent event) {
+			// Milk comes from an animal, not from the block.
+			if (event.getItemStack() == null || event.getItemStack().getType() != Material.MILK_BUCKET) {
+				sounds(event.getPlayer(), player -> OwnSounds.fillingBucket(player, position(event.getBlock())));
+			}
+		}
+
+		@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+		void onBucketEmpty(PlayerBucketEmptyEvent event) {
+			sounds(event.getPlayer(), player -> OwnSounds.emptyingBucket(player.level(), position(event.getBlock()), CraftItemType.bukkitToMinecraft(event.getBucket())));
+		}
+
+		@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+		void onFall(EntityDamageEvent event) {
+			if (event.getEntity() instanceof Player player && event.getCause() == EntityDamageEvent.DamageCause.FALL) {
+				sounds(player, own -> OwnSounds.falling(own, (int) event.getDamage()));
+			}
+		}
+
+		private void sounds(Player player, Function<ServerPlayer, List<Packet<?>>> sounds) {
+			Recording recording = recordings.get(player.getUniqueId());
+			if (recording != null) {
+				sounds.apply(handle(player)).forEach(recording::add);
+			}
+		}
+
+		private static BlockPos position(Block block) {
+			return new BlockPos(block.getX(), block.getY(), block.getZ());
 		}
 
 		@EventHandler(priority = EventPriority.MONITOR)

@@ -40,6 +40,7 @@ The replays are written to `plugins/RecordOnDeath/replays/<player>/` and named a
 - A recording starts when the player joins. A replay goes back no further than that.
 - Spectators are not recorded.
 - The replays do not contain the player's own menus, inventory and health bar.
+- Of the player's own sounds, the common ones are in the replays: footsteps, swimming, falling into water, landing hard, blocks, doors, buttons, buckets and bottles. Rarer ones are missing, such as goat horns, dyeing and waxing. Flashback does not play those of being hurt, dying and eating, but the [videos](#videos) have them.
 
 ## Videos
 
@@ -63,7 +64,7 @@ Run the last command again whenever there are new replays, for example with a ti
 
 The environment variables `RENDER_CPUS` (`2`) and `RENDER_MEMORY` (`8g`) set the limits of the container.
 
-- The videos have the sounds of the game, heard from the camera, but no background music. Of the recorded player's own sounds, only some can be heard, such as being hurt and dying. Their footsteps and the blocks they place or break are missing.
+- The videos have the sounds of the game, heard from the camera, but no background music. Replays of older versions of the plugin lack the footsteps of the recorded player and the blocks they place or break.
 - Dark places are brightened.
 - The skins are downloaded from Mojang the first time and kept in `videos/.skins`. The replays are opened without network access.
 - The image must be for the same Minecraft version as the server that recorded the replays, currently 26.4.1.
