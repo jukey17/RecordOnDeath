@@ -1,0 +1,11 @@
+*
+!launch.py
+!fetch.json
+!fabric-loader-*.json
+!entrypoint.sh
+!replays.py
+!skins.py
+!render.py
+!mod
+mod/.gradle
+mod/build

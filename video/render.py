@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Inside the image: render every replay that has no video yet, one at a time, newest first.
+
+  render.py --replays DIR --videos DIR [--skins DIR] [options]
+
+For <path>/<name>.zip below the replays this writes <path>/<name>.jpg (a thumbnail, 5 seconds before the end) and
+then <path>/<name>.mp4 below the videos, so an .mp4 means that the replay is done. The index of the video is at its
+start, which browsers need for seeking. A replay that fails gets <name>.failed with the exit code and is not tried
+again without --retry. The replays are looked up again after each one, so new ones are rendered in the same run.
+The two directories may be the same one. Skins are read from where skins.py put them.
+
+RENDER_LAUNCH, RENDER_FFMPEG replace the commands for tests.
+Exit codes: 0 every replay rendered (or nothing to do), 1 a replay failed, 2 usage error.
+In .failed: 3 the replay did not open, 4 no video, 5 or 124 timeout, 6 error, 7 no title screen, 8 ffmpeg failed.
+"""
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+# python3 -I leaves the script directory off sys.path.
+sys.path.insert(0, str(HERE))
+import replays  # noqa: E402
+
+THUMBNAIL_BEFORE_END = 5.0
+# Reserved from the limit of a replay for ffmpeg (seconds each for a replay of 60 s).
+POST_PROCESSING = 60
+# Passed on to the client, which checks them (Settings.java).
+CLIENT_OPTIONS = ('camera', 'back', 'up', 'pitch', 'fps', 'bitrate')
+
+
+def log(message):
+    print(f'render: {message}', flush=True)
+
+
+def warn(message):
+    print(f'render: warning: {message}', file=sys.stderr, flush=True)
+
+
+def run_group(cmd, timeout):
+    """Run cmd in its own process group; kill the whole group when it outlives timeout. Returns the exit code."""
+    process = subprocess.Popen(cmd, start_new_session=True)
+    try:
+        return process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        return 124
+    except BaseException:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        raise
+
+
+def launch_command(replay, output, game_dir, timeout, skins, args):
+    properties = {'input': replay, 'output': output, 'timeout': timeout, 'width': args.width, 'height': args.height}
+    properties.update((name, getattr(args, name)) for name in CLIENT_OPTIONS if getattr(args, name) is not None)
+    if skins:
+        properties['skins'] = skins
+    properties = [f'-Drecordondeath.video.{name}={value}' for name, value in properties.items()]
+    override = os.environ.get('RENDER_LAUNCH')
+    if override:
+        return [override, str(replay), str(output), *properties]
+    return ['python3', '-I', str(HERE / 'launch.py'), 'run', '--cache', '/opt/client', '--game-dir', str(game_dir),
+            '--java', shutil.which('java') or 'java', '--mod', str(HERE / 'record-on-death-video.jar'), '--os', 'linux',
+            '--width', str(args.width), '--height', str(args.height), '--', *properties]
+
+
+def ffmpeg(*args):
+    return [os.environ.get('RENDER_FFMPEG', 'ffmpeg'), '-hide_banner', *map(str, args)]
+
+
+def duration(path, timeout):
+    """Seconds of video, read from the report of ffmpeg -i."""
+    result = subprocess.run(ffmpeg('-i', path), capture_output=True, text=True, timeout=timeout)
+    match = re.search(r'Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)', result.stderr)
+    if not match:
+        raise ValueError('no duration in the video')
+    hours, minutes, seconds = match.groups()
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+def write_new(target, write):
+    """Fill a new hidden file next to target with write(file), then rename it over target: nobody sees a part of it."""
+    fd, tmp = tempfile.mkstemp(prefix='.render-', suffix='.tmp', dir=target.parent)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            write(f)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def publish(source, target):
+    def copy(f):
+        with open(source, 'rb') as src:
+            shutil.copyfileobj(src, f)
+    write_new(target, copy)
+
+
+def render(replay, video, skins, args):
+    """Render one replay within args.timeout seconds in all. Returns 0 on success, otherwise an exit code to record."""
+    deadline = time.monotonic() + args.timeout
+
+    def remaining():
+        return max(1.0, deadline - time.monotonic())
+    with tempfile.TemporaryDirectory(prefix='render-') as tmp:
+        tmp = Path(tmp)
+        raw, web, thumb = tmp / 'raw.mp4', tmp / 'web.mp4', tmp / 'thumb.jpg'
+        client_timeout = max(10, args.timeout - POST_PROCESSING)
+        # The client stops itself at its own deadline; this is the backstop for a hung client.
+        rc = run_group(launch_command(replay, raw, tmp / 'game', client_timeout, skins, args), remaining())
+        if rc != 0:
+            return rc
+        if not replays.is_file(raw):
+            return 4
+        rc = run_group(ffmpeg('-loglevel', 'error', '-i', raw, '-map', '0', '-c', 'copy', '-movflags', '+faststart', web), remaining())
+        if rc != 0 or not replays.is_file(web):
+            warn(f'faststart failed for {replay} (exit {rc})')
+            return 124 if rc == 124 else 8
+        try:
+            at = max(0.0, duration(web, remaining()) - THUMBNAIL_BEFORE_END)
+            rc = run_group(ffmpeg('-loglevel', 'error', '-ss', f'{at:.2f}', '-i', web, '-frames:v', '1', '-vf', 'scale=640:-2',
+                                  '-q:v', '4', thumb), remaining())
+            if rc != 0 or not replays.is_file(thumb):
+                raise ValueError(f'ffmpeg exit {rc}')
+            publish(thumb, video.with_name(video.stem + '.jpg'))
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            # The video is still worth having without a thumbnail.
+            warn(f'thumbnail failed for {replay}: {exc}')
+        publish(web, video)
+    return 0
+
+
+def next_replay(args, attempted):
+    for clip in replays.find(args.replays):
+        video = args.videos / clip.with_name(clip.stem + '.mp4')
+        failed = video.with_name(video.stem + '.failed')
+        if clip not in attempted and not replays.is_file(video) and (args.retry or not replays.is_file(failed)):
+            return clip, video, failed
+    return None
+
+
+def parse(argv):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    replays.add_arguments(parser)
+    parser.add_argument('--videos', type=Path, required=True)
+    parser.add_argument('--skins', type=Path, help='directory written by skins.py; without it players have the default skins')
+    parser.add_argument('--camera', choices=('third', 'first'), help='from behind the player (default), or through their eyes')
+    parser.add_argument('--back', type=float, help='blocks between the player and the camera behind them, default 4')
+    parser.add_argument('--up', type=float, help='blocks from the eyes of the player up to the camera, default 0.5')
+    parser.add_argument('--pitch', type=float, help='degrees that the camera looks further down than the player, default 0')
+    parser.add_argument('--width', type=int, default=1280)
+    parser.add_argument('--height', type=int, default=720)
+    parser.add_argument('--fps', type=int, help='default 30')
+    parser.add_argument('--bitrate', type=int, help='bits per second, default 6000000')
+    parser.add_argument('--timeout', type=int, default=900, help='seconds for one replay, default 900')
+    parser.add_argument('--retry', action='store_true', help='try the replays that failed before again')
+    args = parser.parse_args(argv)
+    if args.timeout <= 0:
+        parser.error('--timeout must be positive')
+    for directory in (args.replays, args.videos):
+        if not directory.is_dir():
+            parser.error(f'not a directory: {directory}')
+    return args
+
+
+def main(argv=None):
+    args = parse(argv)
+    attempted = set()
+    failures = 0
+    while (found := next_replay(args, attempted)) is not None:
+        clip, video, marker = found
+        attempted.add(clip)
+        skins = args.skins / clip.with_suffix('') if args.skins else None
+        if skins and not skins.is_dir():
+            warn(f'no saved skins for {clip}; the default skins are used')
+            skins = None
+        log(f'rendering {clip}')
+        try:
+            video.parent.mkdir(parents=True, exist_ok=True)
+            rc = render(args.replays / clip, video, skins, args)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            warn(f'{clip}: {exc}')
+            rc = 6
+        if rc == 0:
+            marker.unlink(missing_ok=True)
+            log(f'rendered {clip}')
+            continue
+        failures += 1
+        warn(f'failed to render {clip} (exit {rc})')
+        try:
+            write_new(marker, lambda f: f.write(f'exit={rc}\n'.encode()))
+        except OSError as exc:
+            warn(f'failure marker not written for {clip}: {exc}')
+    log(f'done: {len(attempted) - failures} rendered, {failures} failed')
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
