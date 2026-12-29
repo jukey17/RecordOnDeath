@@ -1,0 +1,31 @@
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # Leaves time for a broken or malicious release to be noticed.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      gradle:
+        patterns: ['*']
+    commit-message:
+      prefix: build
+    ignore:
+      # Changes only together with the supported version of Minecraft, see "Building" in README.md.
+      - dependency-name: io.papermc.paper:paper-api
+      - dependency-name: io.papermc.paper:dev-bundle
