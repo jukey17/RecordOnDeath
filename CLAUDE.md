@@ -4,21 +4,23 @@ A Paper plugin. README.md describes the behavior; README_ja.md is its Japanese t
 
 ## Verification
 
-Run all of these before every commit. They need Java 25, Python 3.9+, [ShellCheck](https://www.shellcheck.net/) and network access, and run on macOS and Linux. The first three do not depend on each other and can run at the same time; the last one needs the jar of the first.
+Run all of these before every commit. They need Java 25, Python 3.9+, Node.js 24.17+, [ShellCheck](https://www.shellcheck.net/) and network access, and run on macOS and Linux. The first four do not depend on each other and can run at the same time; the last one needs the jar of the first.
 
 ```bash
 ./gradlew build
 python3 -m unittest discover -s video/tests
 shellcheck video/*.sh
+(cd voice && npm ci && npm test)
 EULA=true scripts/smoke_test.py
 ```
 
 - `./gradlew build` compiles with warnings as errors and runs the unit tests of the plugin and of `recorder/`. Success: `BUILD SUCCESSFUL`.
 - The Python tests cover the scripts in `video/`, without Docker. Success: `OK`.
 - `shellcheck` prints nothing on success.
+- The tests in `voice/` cover the voice bot, without Discord. Success: `fail 0`.
 - `scripts/smoke_test.py` runs the built jar on a real Paper server with up to 1 GB of heap: the plugin is enabled, stays enabled, logs no warning or error, and the server stops cleanly. Success: `PASS` and exit code 0. When it fails, it prints the reason and the directory of the server below `build/smoke/runs/`, which has `server.log`. `EULA=true` states that you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA).
 
-CI runs the first three only. "Building" in README.md lists what to change for another version of Minecraft; change `VERSION` in the smoke test, too.
+CI runs the first four only. "Building" in README.md lists what to change for another version of Minecraft; change `VERSION` in the smoke test, too.
 
 ### With a real player
 
@@ -32,6 +34,17 @@ No player joins in the smoke test, so **no check above records anything on a ser
 ### Videos
 
 The Python tests start neither Docker nor Minecraft. After a change to anything in `video/` except its tests, also render a replay from the steps above as described under "Videos" in README.md. Success: exit code 0, and an MP4 that shows the death. This needs an x86-64 machine. Never publish the image.
+
+### Voice
+
+The tests in `voice/` start neither Docker nor a call. After a change to anything in `voice/` except its tests, also check it in a Discord call. **Everyone in it must agree to the recording first.**
+
+1. Build the image with `docker build -t record-on-death-voice voice` and start it as described at the top of `voice/Dockerfile`. The bot needs the permissions View Channel and Connect.
+2. Join the voice channel. Success is: the bot joins within a second or so, and its status is "Recording this call".
+3. Talk with a second person for a minute and get the last 20 seconds: `now=$(($(date +%s) * 1000)); curl -fo call.ogg "http://127.0.0.1:8765/voice?from=$((now - 20000))&to=$now"`. Success is: it is 20 seconds long, and everyone is heard without gaps and about equally loud.
+4. Disconnect the bot in Discord. Success is: it is back within about 5 seconds, and step 3 works again.
+5. Leave the call with everyone. Success is: the bot leaves, its status is gone, and its log has a line with few missing packets for each participant.
+6. Delete `call.ogg`.
 
 If one of these cannot be done, say so in the pull request.
 

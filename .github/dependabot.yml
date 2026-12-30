@@ -29,3 +29,18 @@ updates:
       # Changes only together with the supported version of Minecraft, see "Building" in README.md.
       - dependency-name: io.papermc.paper:paper-api
       - dependency-name: io.papermc.paper:dev-bundle
+
+  - package-ecosystem: npm
+    directory: /voice
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ['*']
+    commit-message:
+      prefix: build
+    ignore:
+      # A development version with a fix that no release has yet. Every update needs the check in a real call, see CLAUDE.md.
+      - dependency-name: '@discordjs/voice'

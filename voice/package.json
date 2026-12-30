@@ -1,0 +1,19 @@
+{
+  "name": "record-on-death-voice",
+  "description": "Keeps the last moments of a Discord call in memory and hands out any part of them.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24.17.0"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@discordjs/opus": "0.11.0",
+    "@discordjs/voice": "1.0.0-dev.1798070534-0dd570ad2",
+    "discord.js": "14.29.0"
+  }
+}
