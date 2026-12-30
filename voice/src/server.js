@@ -6,6 +6,11 @@ import { encodeOgg } from './ogg.js';
 /** A request may be about the immediate future, for example if the clock of the caller is a bit ahead. */
 const AHEAD = 5_000;
 const PATIENCE = 10_000;
+/**
+ * An IP address, or a name that only exists on this machine or in its network. A web page can point a public name at
+ * this machine to read the answers in a browser, but then the browser sends that name.
+ */
+const LOCAL = /^(\[[\da-f:.]+\]|[\d.]+|[\w-]+|[\w.-]+\.internal)(:\d+)?$/i;
 
 /**
  * Hands out parts of the history: GET /voice?from=<ms>&to=<ms>, both in milliseconds since 1970.
@@ -37,7 +42,8 @@ export function createVoiceServer({ history, position, log }) {
     let status, body;
     try {
       const url = new URL(request.url, 'http://localhost');
-      if (url.pathname !== '/voice') [status, body] = [404, 'not found'];
+      if (!LOCAL.test(request.headers.host ?? '')) [status, body] = [403, 'use an IP address or a local name'];
+      else if (url.pathname !== '/voice') [status, body] = [404, 'not found'];
       else if (request.method !== 'GET') [status, body] = [405, 'only GET'];
       else [status, body] = await voice(url.searchParams, () => response.destroyed);
     } catch (error) {

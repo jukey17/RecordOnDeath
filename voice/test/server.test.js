@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { request } from 'node:http';
 import { after, before, test } from 'node:test';
 import { FRAME, RATE } from '../src/audio.js';
 import { History, State } from '../src/history.js';
@@ -69,4 +70,18 @@ test('refuses nonsense', async () => {
   }
   assert.equal((await fetch(`${url}/`)).status, 404);
   assert.equal((await get(1, 2, { method: 'POST' })).status, 405);
+});
+
+test('refuses a web page that points its own name at this machine', async () => {
+  const status = async (host) => {
+    const [response] = await once(request(`${url}/voice?from=${zero + 46_000}&to=${zero + 49_000}`, { headers: { host } }).end(), 'response');
+    response.resume();
+    return response.statusCode;
+  };
+  for (const host of ['127.0.0.1:8765', '[::1]:8765', 'localhost:8765', 'voice-bot', 'host.docker.internal:8765']) {
+    assert.equal(await status(host), 204, host);
+  }
+  for (const host of ['evil.example', 'evil.example:8765', '127.0.0.1.evil.example', 'internal.evil.example', 'evil.example.']) {
+    assert.equal(await status(host), 403, host);
+  }
 });
