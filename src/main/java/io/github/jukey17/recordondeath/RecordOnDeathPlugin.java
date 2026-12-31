@@ -5,7 +5,10 @@ import io.github.jukey17.replayrecorder.ReplayRecorder;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -22,10 +25,14 @@ import org.bukkit.plugin.java.JavaPlugin;
 /** Keeps everyone who is alive recorded and saves the replay of every death. */
 public final class RecordOnDeathPlugin extends JavaPlugin implements Listener {
 	private static final int CHECK_TICKS = 20;
+	/** Also delays the stop of the server, when someone has just died and the bot does not answer. */
+	private static final Duration VOICE_TIMEOUT = Duration.ofSeconds(5);
 
 	private final Deaths deaths = new Deaths(this::save);
 	private ReplayRecorder recorder;
 	private Replays replays;
+	/** Null without the voice chat. */
+	private Voice voice;
 
 	@Override
 	public void onEnable() {
@@ -39,6 +46,7 @@ public final class RecordOnDeathPlugin extends JavaPlugin implements Listener {
 			getServer().getPluginManager().disablePlugin(this);
 			return;
 		}
+		voice = voice(getConfig().getString("voice-url", "").strip());
 		getServer().getPluginManager().registerEvents(this, this);
 		getServer().getServicesManager().register(RecordOnDeath.class, deaths, this, ServicePriority.Normal);
 		Bukkit.getScheduler().runTaskTimer(this, deaths::tick, 1, 1);
@@ -52,6 +60,25 @@ public final class RecordOnDeathPlugin extends JavaPlugin implements Listener {
 			deaths.stopping();
 			recorder.close();
 		}
+		if (voice != null) {
+			voice.close();
+		}
+	}
+
+	private Voice voice(String url) {
+		if (url.isEmpty()) {
+			return null;
+		}
+		try {
+			return new Voice(url, VOICE_TIMEOUT, getLogger()::warning);
+		} catch (IllegalArgumentException e) {
+			getLogger().warning("the replays are saved without the voice chat, because voice-url in config.yml is " + e.getMessage());
+			return null;
+		}
+	}
+
+	private CompletableFuture<Map<String, byte[]>> attachments(Instant start, Instant end) {
+		return voice == null ? CompletableFuture.completedFuture(Map.of()) : voice.files(start, end);
 	}
 
 	private void check(Player player) {
@@ -67,7 +94,7 @@ public final class RecordOnDeathPlugin extends JavaPlugin implements Listener {
 
 	private void save(Player player) {
 		String name = player.getName();
-		recorder.save(player, replays.file(name, LocalDateTime.now())).whenComplete((file, failure) -> {
+		recorder.save(player, replays.file(name, LocalDateTime.now()), this::attachments).whenComplete((file, failure) -> {
 			if (failure != null) {
 				getLogger().log(Level.WARNING, "the replay of the death of " + name + " is not saved", failure);
 			} else {

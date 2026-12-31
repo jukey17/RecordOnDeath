@@ -26,10 +26,16 @@ CI runs the first four only. "Building" in README.md lists what to change for an
 
 No player joins in the smoke test, so **no check above records anything on a server**. After a change to `recorder/`, or to when a replay is saved, also check it with a Minecraft client that has [Flashback](https://modrinth.com/project/flashback):
 
-1. Create a directory below `build/`, put a Paper jar in it, the built plugin in `plugins/`, and `server-ip=127.0.0.1` in `server.properties`.
+1. Create a directory below `build/`, put a Paper jar in it, the built plugin in `plugins/`, and `server-ip=127.0.0.1` and `white-list=false` in `server.properties`.
 2. Start the server there with `java -Dcom.mojang.eula.agree=true -jar <paper jar> --nogui`, join `127.0.0.1`, move around for some seconds and run `kill <player>` in the server console.
 3. Success is: a zip appears in `plugins/RecordOnDeath/replays/<player>/` about a second later, the log has no warning of the plugin, and Flashback plays the replay up to and including the death.
 4. Respawn, run `kill <player>` again and `stop` at once. Success is: there is a second zip, and Flashback plays it.
+
+After a change to how the voice chat gets into the replays, also do this while you talk in a call with the bot, see "Voice" below. **Everyone in it must agree to the recording first.**
+
+1. Set `voice-url: http://127.0.0.1:8765/voice` in `plugins/RecordOnDeath/config.yml` and do steps 2 to 4 above. Success is: each zip also has `voice.json` and `voice.ogg`, which ends with what was said about a second after the death, or when the server stopped.
+2. Stop the bot and do steps 2 and 3 above. Success is: the log has one warning that the replay has no voice chat, and the zip is there without the two files.
+3. Delete the replays.
 
 ### Videos
 

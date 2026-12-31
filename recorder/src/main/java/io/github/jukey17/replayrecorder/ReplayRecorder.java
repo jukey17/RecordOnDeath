@@ -8,6 +8,7 @@ import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -110,26 +112,35 @@ public final class ReplayRecorder implements AutoCloseable {
 	 * Saves what has been recorded of the player up to now. It does not matter what happens to the player afterwards.
 	 *
 	 * @param file a zip that does not exist; its directory is made
+	 * @param attachments gets the start and the end of what the replay shows, and returns more files for the zip by their
+	 *     names. It is called on another thread and must not wait there. When it fails, the replay is saved without them
 	 * @return completes with the file, on any thread, when it is written, or fails when it cannot be written
 	 */
-	public CompletableFuture<Path> save(Player player, Path file) {
+	public CompletableFuture<Path> save(Player player, Path file, BiFunction<Instant, Instant, CompletableFuture<Map<String, byte[]>>> attachments) {
 		if (!isRecording(player)) {
 			return CompletableFuture.failedFuture(new IllegalStateException("not recorded"));
 		}
 		String name = player.getName();
-		CompletableFuture<Path> result = recordings.get(player.getUniqueId()).copy().thenApplyAsync(replay -> write(file, name, replay), background);
+		CompletableFuture<Replay> replay = recordings.get(player.getUniqueId()).copy();
+		CompletableFuture<Map<String, byte[]>> attached = replay
+				.thenComposeAsync(copy -> copy == null ? CompletableFuture.completedFuture(Map.<String, byte[]>of()) : attachments.apply(copy.start(), copy.end()), background)
+				.exceptionally(failure -> {
+					log.log(Level.WARNING, "the replay of " + name + " is saved without its attachments", failure);
+					return Map.of();
+				});
+		CompletableFuture<Path> result = replay.thenCombineAsync(attached, (copy, files) -> write(file, name, copy, files), background);
 		unfinished.add(result);
 		result.whenComplete((path, failure) -> unfinished.remove(result));
 		return result.copy();
 	}
 
-	private static Path write(Path file, String name, Replay replay) {
+	private static Path write(Path file, String name, Replay replay, Map<String, byte[]> attachments) {
 		if (replay == null) {
 			throw new IllegalStateException("nothing has been recorded yet");
 		}
 		var version = SharedConstants.getCurrentVersion();
 		try {
-			ReplayFile.write(file, name, new ReplayFile.Game(version.name(), version.dataVersion().version(), version.protocolVersion()), replay);
+			ReplayFile.write(file, name, new ReplayFile.Game(version.name(), version.dataVersion().version(), version.protocolVersion()), replay, attachments);
 			return file;
 		} catch (IOException e) {
 			throw new CompletionException(e);
