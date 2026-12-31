@@ -33,8 +33,8 @@ No player joins in the smoke test, so **no check above records anything on a ser
 
 After a change to how the voice chat gets into the replays, also do this while you talk in a call with the bot, see "Voice" below. **Everyone in it must agree to the recording first.**
 
-1. Set `voice-url: http://127.0.0.1:8765/voice` in `plugins/RecordOnDeath/config.yml` and do steps 2 to 4 above. Success is: each zip also has `voice.json` and `voice.ogg`, which ends with what was said about a second after the death, or when the server stopped.
-2. Stop the bot and do steps 2 and 3 above. Success is: the log has one warning that the replay has no voice chat, and the zip is there without the two files.
+1. Set `voice-url: http://127.0.0.1:8765/voice` in `plugins/RecordOnDeath/config.yml` and do steps 2 to 4 above. Success is: the bot joins the call when you join the server and leaves when you leave or the server stops, and each zip also has `voice.json` and `voice.ogg`, which ends with what was said about a second after the death, or when the server stopped.
+2. Stop the bot and do steps 2 and 3 above. Success is: the log has one warning that the bot does not know who plays and one that the replay has no voice chat, and the zip is there without the two files.
 3. Delete the replays.
 
 ### Videos
@@ -48,11 +48,12 @@ After a change to how the voice chat gets into the videos, render a replay of so
 The tests in `voice/` start neither Docker nor a call. After a change to anything in `voice/` except its tests, also check it in a Discord call. **Everyone in it must agree to the recording first.**
 
 1. Build the image with `docker build -t record-on-death-voice voice` and start it as described at the top of `voice/Dockerfile`. The bot needs the permissions View Channel and Connect.
-2. Join the voice channel. Success is: the bot joins within a second or so, and its status is "Recording this call".
-3. Talk with a second person for a minute and get the last 20 seconds: `now=$(($(date +%s) * 1000)); curl -fo call.ogg "http://127.0.0.1:8765/voice?from=$((now - 20000))&to=$now"`. Success is: it is 20 seconds long, and everyone is heard without gaps and about equally loud.
+2. Join the voice channel. Success is: the bot stays away and looks offline. Then tell it every 10 seconds that someone plays: `while curl -fsX PUT 'http://127.0.0.1:8765/players?online=1'; do sleep 10; done`. Success is: the bot joins within a second or so, is online, and its status is "Recording this call".
+3. Talk with a second person for a minute and get the last 20 seconds: `now=$(($(date +%s) * 1000)); curl -fo call.ogg "http://127.0.0.1:8765/voice?from=$((now - 20000))&to=$now"`. Success is: it is 20 seconds long, and everyone is heard without gaps and about equally loud. The bot shows "Saving the replay of a death" and Do Not Disturb for about 10 seconds.
 4. Disconnect the bot in Discord. Success is: it is back within about 5 seconds, and step 3 works again.
-5. Leave the call with everyone. Success is: the bot leaves, its status is gone, and its log has a line with few missing packets for each participant.
-6. Delete `call.ogg`.
+5. Leave the call with everyone. Success is: the bot leaves, looks offline within about 5 seconds, and its log has a line with few missing packets for each participant.
+6. Join again, and stop the loop of step 2 once the bot is there. Success is: the bot leaves within about 30 seconds.
+7. Delete `call.ogg`.
 
 If one of these cannot be done, say so in the pull request.
 

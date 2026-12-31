@@ -1,11 +1,13 @@
-import { ActivityType, Client, Events, GatewayIntentBits } from 'discord.js';
+import { Client, Events, GatewayIntentBits } from 'discord.js';
 import { RATE } from './audio.js';
 import { Call } from './call.js';
 import { readConfig } from './config.js';
 import { Failures } from './failures.js';
 import { History } from './history.js';
 import { LAG, Mixer } from './mixer.js';
+import { Players } from './players.js';
 import { createVoiceServer } from './server.js';
+import { OFFLINE, Status } from './status.js';
 
 const log = (text) => console.log(`${new Date().toISOString()} ${text}`);
 function fail(message) {
@@ -28,10 +30,11 @@ const failures = new Failures();
 let call = null;
 const mixer = new Mixer((pcm) => history.write(pcm, call.state));
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates], presence: OFFLINE });
 client.on(Events.Error, (error) => log(`Discord: ${error.message}`));
-let shown = null;
-client.on(Events.ShardReady, () => { shown = null; }); // a new session starts without a status
+const status = new Status((presence) => client.user.setPresence(presence));
+client.on(Events.ShardReady, () => status.reset());
+client.on(Events.ShardResume, () => status.reset()); // what was sent during the interruption is lost
 const ready = new Promise((resolve) => client.once(Events.ClientReady, resolve));
 await client.login(config.token).catch((error) => fail(`cannot log in: ${error.message}`));
 await ready;
@@ -39,15 +42,12 @@ const channel = await client.channels.fetch(config.channel).catch(() => null);
 if (!channel?.isVoiceBased()) {
   fail('the bot does not see the voice channel: check VOICE_CHANNEL, the invitation and the permission View Channel');
 }
-call = new Call({ channel, exclude: config.exclude, mixer, failures, now, log });
+const players = new Players();
+call = new Call({ channel, players, exclude: config.exclude, mixer, failures, now, log });
 
 function update() {
   call.update();
-  if (call.recording === shown) return;
-  shown = call.recording;
-  client.user.setPresence({
-    activities: shown ? [{ type: ActivityType.Custom, name: 'recording', state: 'Recording this call' }] : [],
-  });
+  status.update(call.recording);
 }
 mixer.render(now() - LAG);
 setInterval(() => mixer.render(now() - LAG), 20);
@@ -61,6 +61,8 @@ const server = createVoiceServer({
   history,
   // Uses the current time of the wall clock, which may have been set since the start.
   position: (time) => ((time + config.delay - Date.now() + performance.now() - zero) * RATE) / 1000,
+  players,
+  saving: () => status.saving(),
   log,
 });
 server.on('error', (error) => fail(`cannot listen: ${error.message}`));

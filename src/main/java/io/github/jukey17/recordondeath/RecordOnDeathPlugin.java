@@ -52,6 +52,9 @@ public final class RecordOnDeathPlugin extends JavaPlugin implements Listener {
 		Bukkit.getScheduler().runTaskTimer(this, deaths::tick, 1, 1);
 		// Again and again: players change their game mode, and a recording can fail.
 		Bukkit.getScheduler().runTaskTimer(this, () -> Bukkit.getOnlinePlayers().forEach(this::check), 1, CHECK_TICKS);
+		if (voice != null) {
+			Bukkit.getScheduler().runTaskTimer(this, () -> voice.online(Bukkit.getOnlinePlayers().size()), 1, CHECK_TICKS);
+		}
 	}
 
 	@Override

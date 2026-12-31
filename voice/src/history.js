@@ -21,7 +21,7 @@ export class History {
   }
 
   /**
-   * Appends a frame. The state is EMPTY without people in the call and ABSENT when the bot cannot hear them.
+   * Appends a frame. The state is EMPTY when there is nobody to record and ABSENT when the bot cannot hear them.
    * The mix is late, so a voice from just before a disconnect comes with the state after it, and still counts.
    */
   write(pcm, state) {

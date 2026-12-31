@@ -120,7 +120,15 @@ To choose one of several cards, set `RENDER_GPU` to its path, such as `/dev/dri/
 
 **Tell everyone in the call that it is recorded, and get their consent. Whoever gets a replay or a video can hear all of them.**
 
-The bot joins the voice channel only while someone is in it, and shows "Recording this call" as its status during that time. It adjusts everyone's voice to roughly the same volume and mixes them into one.
+The bot joins the voice channel only while someone is in it and at least one player is on the Minecraft server. Its status shows what it is doing:
+
+| Status | Meaning |
+| --- | --- |
+| Offline | Not in the call, nothing is recorded |
+| Online, "Recording this call" | In the call |
+| Do Not Disturb, "Saving the replay of a death" | In the call, and a replay with the voices is being saved. Shown for about 10 seconds |
+
+It adjusts everyone's voice to roughly the same volume and mixes them into one.
 
 ### Setup
 
@@ -155,9 +163,12 @@ These settings can be added to `voice.env`:
 
 ### Limits
 
-- The bot has no authentication. Any user on the same machine can fetch recent audio. Keep the port bound to that machine only, as in the command above.
+- The bot has no authentication. Any user on the same machine can fetch recent audio, and can make the bot believe that someone plays. Keep the port bound to that machine only, as in the command above.
 - Voices of users in `VOICE_EXCLUDE` are still recorded if another person's microphone picks them up.
 - The first half second after the bot joins the call is not recorded.
+- The bot joins a few seconds after the first player, and leaves after the last one. If the Minecraft server crashes, it leaves within about 30 seconds.
+- A change of the status can take up to 5 seconds, because Discord limits how often it may change.
+- The plugin and the bot must be from the same version. The bot never joins the call without a plugin that tells it who plays.
 - If the bot does not respond within 5 seconds, the replay is saved without voice and a warning is logged on the server.
 - In a video, the voices and the sounds of the game end together, so they fit at the death. If the server fell behind during the replay, what was said before that is heard too early by the same time.
 - If the bot runs on a different machine, keep both clocks in sync. Any difference between the clocks shifts the voice by that amount.
