@@ -7,19 +7,36 @@ import io.github.jukey17.replayrecorder.Timeline.Action;
 import io.github.jukey17.replayrecorder.Timeline.Entry;
 import io.github.jukey17.replayrecorder.Timeline.Replay;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class TimelineTest {
 	private final Timeline timeline = new Timeline(4);
+	private long millis;
+
+	private void begin(List<Entry> snapshot) {
+		timeline.begin(snapshot, Instant.ofEpochMilli(millis));
+	}
+
+	/** The server is a bit slow. */
+	private void tick() {
+		millis += 60;
+		timeline.tick(Instant.ofEpochMilli(millis));
+	}
 
 	private static Entry packet(String text) {
 		return new Entry(Action.GAME_PACKET, text.getBytes(StandardCharsets.UTF_8));
 	}
 
+	/** A moment after the last tick. */
+	private Replay copy() {
+		return timeline.copy(Instant.ofEpochMilli(millis + 10));
+	}
+
 	/** The packets by their text and the ticks as "|", with the snapshot in front. */
 	private String text() {
-		return text(timeline.copy());
+		return text(copy());
 	}
 
 	private static String text(Replay replay) {
@@ -34,55 +51,58 @@ class TimelineTest {
 	@Test
 	void ignoresWhatComesBeforeTheFirstSnapshot() {
 		timeline.add(packet("a"));
-		timeline.tick();
-		assertNull(timeline.copy());
-		timeline.begin(List.of(packet("S")));
+		tick();
+		assertNull(copy());
+		begin(List.of(packet("S")));
 		timeline.add(packet("b"));
-		timeline.tick();
+		tick();
 		assertEquals("S:b|", text());
 	}
 
 	@Test
 	void partsAreJoined() {
-		timeline.begin(List.of(packet("S")));
+		begin(List.of(packet("S")));
 		timeline.add(packet("a"));
-		timeline.tick();
+		tick();
 		timeline.add(packet("b"));
-		timeline.begin(List.of(packet("T")));
+		begin(List.of(packet("T")));
 		timeline.add(packet("c"));
-		timeline.tick();
+		tick();
 		assertEquals("S:a|bc|", text());
 	}
 
 	@Test
 	void endsWithATick() {
-		timeline.begin(List.of(packet("S")));
+		begin(List.of(packet("S")));
 		assertEquals("S:|", text());
-		timeline.tick();
+		tick();
 		timeline.add(packet("a"));
 		assertEquals("S:|a|", text());
-		timeline.tick();
+		assertEquals(Instant.ofEpochMilli(70), copy().end());
+		tick();
 		assertEquals("S:|a|", text());
 	}
 
 	@Test
 	void keepsAtLeastTheWantedLength() {
 		for (int part = 0; part < 5; part++) {
-			timeline.begin(List.of(packet(String.valueOf(part))));
-			timeline.tick();
-			timeline.tick();
-			timeline.tick();
+			begin(List.of(packet(String.valueOf(part))));
+			tick();
+			tick();
+			tick();
 		}
 		assertEquals("2:|||||||||", text());
+		assertEquals(Instant.ofEpochMilli(6 * 60), copy().start());
+		assertEquals(Instant.ofEpochMilli(15 * 60), copy().end());
 	}
 
 	@Test
 	void aCopyDoesNotChange() {
-		timeline.begin(List.of(packet("S")));
-		timeline.tick();
-		Replay copy = timeline.copy();
+		begin(List.of(packet("S")));
+		tick();
+		Replay copy = copy();
 		timeline.add(packet("a"));
-		timeline.tick();
+		tick();
 		assertEquals("S:|", text(copy));
 	}
 }

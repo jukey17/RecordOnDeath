@@ -8,6 +8,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -158,11 +159,12 @@ final class Recording extends ChannelDuplexHandler {
 
 	/** @param movements of the level of the player */
 	void tick(List<Entry> configuration, Movements movements) {
+		Instant now = Instant.now();
 		handle = handle();
 		if (++age >= PART_TICKS) {
 			age = 0;
 			equipment.clear();
-			begin(configuration);
+			begin(configuration, now);
 		} else if (level != handle.level()) {
 			// Flashback has made a new player.
 			equipment.clear();
@@ -183,11 +185,11 @@ final class Recording extends ChannelDuplexHandler {
 				record(worn);
 			}
 			timeline.add(new Entry(Action.MOVE_ENTITIES, moved));
-			timeline.tick();
+			timeline.tick(now);
 		});
 	}
 
-	private void begin(List<Entry> configuration) {
+	private void begin(List<Entry> configuration, Instant now) {
 		Packet<?> login = World.login(handle);
 		Entry localPlayer = World.localPlayer(handle);
 		List<Packet<?>> surroundings = World.surroundings(handle);
@@ -201,7 +203,7 @@ final class Recording extends ChannelDuplexHandler {
 			encode(bossBars.packets(), snapshot);
 			chunks.addTo(snapshot);
 			encode(entities, snapshot);
-			timeline.begin(snapshot);
+			timeline.begin(snapshot, now);
 		});
 	}
 
@@ -227,7 +229,8 @@ final class Recording extends ChannelDuplexHandler {
 	/** What has been recorded so far, or null. It is safe from whatever happens to the player from now on. */
 	CompletableFuture<Replay> copy() {
 		CompletableFuture<Replay> result = new CompletableFuture<>();
-		Runnable copy = () -> result.complete(timeline.copy());
+		Instant now = Instant.now();
+		Runnable copy = () -> result.complete(timeline.copy(now));
 		try {
 			channel.eventLoop().execute(copy);
 		} catch (RejectedExecutionException e) {

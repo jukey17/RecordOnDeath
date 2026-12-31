@@ -14,7 +14,9 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import java.util.zip.ZipFile;
 import org.junit.jupiter.api.Test;
@@ -34,11 +36,12 @@ class ReplayFileTest {
 		compressed.compress();
 		Entry tick = new Entry(Action.NEXT_TICK, new byte[0]);
 		Replay replay = new Replay(List.of(new Entry(Action.CONFIGURATION_PACKET, new byte[] {1, 2}), new Entry(Action.GAME_PACKET, compressed)),
-				List.of(tick, new Entry(Action.MOVE_ENTITIES, new byte[] {9}), tick), 2);
+				List.of(tick, new Entry(Action.MOVE_ENTITIES, new byte[] {9}), tick), 2, Instant.EPOCH, Instant.EPOCH);
 		Path file = directory.resolve("Steve/replay.zip");
-		ReplayFile.write(file, "Steve", GAME, replay);
+		ReplayFile.write(file, "Steve", GAME, replay, Map.of());
 
 		try (ZipFile zip = new ZipFile(file.toFile())) {
+			assertEquals(2, zip.size());
 			JsonObject metadata = JsonParser.parseString(new String(read(zip, "metadata.json"), StandardCharsets.UTF_8)).getAsJsonObject();
 			assertEquals("Steve", metadata.get("name").getAsString());
 			assertEquals("1.2.3", metadata.get("version_string").getAsString());
@@ -62,10 +65,21 @@ class ReplayFileTest {
 	}
 
 	@Test
+	void hasTheAttachments() throws IOException {
+		Path file = directory.resolve("replay.zip");
+		ReplayFile.write(file, "Steve", GAME, new Replay(List.of(), List.of(), 0, Instant.EPOCH, Instant.EPOCH), Map.of("a.txt", new byte[] {1}, "b.txt", new byte[] {2, 3}));
+		try (ZipFile zip = new ZipFile(file.toFile())) {
+			assertEquals(4, zip.size());
+			assertArrayEquals(new byte[] {1}, read(zip, "a.txt"));
+			assertArrayEquals(new byte[] {2, 3}, read(zip, "b.txt"));
+		}
+	}
+
+	@Test
 	void leavesNothingBehindWhenItFails() throws IOException {
 		Path file = directory.resolve("replay.zip");
-		Replay broken = new Replay(List.of(), List.of(new Entry(Action.GAME_PACKET, (Blob) null)), 1);
-		assertThrows(NullPointerException.class, () -> ReplayFile.write(file, "Steve", GAME, broken));
+		Replay broken = new Replay(List.of(), List.of(new Entry(Action.GAME_PACKET, (Blob) null)), 1, Instant.EPOCH, Instant.EPOCH);
+		assertThrows(NullPointerException.class, () -> ReplayFile.write(file, "Steve", GAME, broken, Map.of()));
 		try (Stream<Path> files = Files.list(directory)) {
 			assertEquals(0, files.count());
 		}

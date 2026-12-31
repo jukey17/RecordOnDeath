@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -32,8 +33,12 @@ final class ReplayFile {
 
 	private ReplayFile() {}
 
-	/** The file appears under its name only when it is complete. */
-	static void write(Path file, String name, Game game, Replay replay) throws IOException {
+	/**
+	 * The file appears under its name only when it is complete.
+	 *
+	 * @param attachments more files for the zip by their names; Flashback ignores them
+	 */
+	static void write(Path file, String name, Game game, Replay replay, Map<String, byte[]> attachments) throws IOException {
 		Files.createDirectories(file.getParent());
 		Path unfinished = file.resolveSibling(file.getFileName() + ".tmp");
 		try {
@@ -46,6 +51,11 @@ final class ReplayFile {
 				zip.putNextEntry(new ZipEntry("metadata.json"));
 				zip.write(metadata(name, game, replay).toString().getBytes(StandardCharsets.UTF_8));
 				zip.closeEntry();
+				for (Map.Entry<String, byte[]> attachment : attachments.entrySet()) {
+					zip.putNextEntry(new ZipEntry(attachment.getKey()));
+					zip.write(attachment.getValue());
+					zip.closeEntry();
+				}
 			}
 			Files.move(unfinished, file, StandardCopyOption.ATOMIC_MOVE);
 		} finally {
