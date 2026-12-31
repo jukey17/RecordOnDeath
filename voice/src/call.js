@@ -4,9 +4,10 @@ import { State } from './history.js';
 const REJOIN = 5_000;
 const STUCK = 15_000;
 
-/** Keeps the bot in the voice channel while someone to record is there. */
+/** Keeps the bot in the voice channel while someone to record is there and someone plays. */
 export class Call {
   #channel;
+  #players;
   #exclude;
   #mixer;
   #failures;
@@ -16,9 +17,13 @@ export class Call {
   #connection = null;
   #since = 0;
 
-  /** @param now the current position */
-  constructor({ channel, exclude, mixer, failures, now, log, join = joinVoiceChannel }) {
+  /**
+   * @param players how many are on the Minecraft server
+   * @param now the current position
+   */
+  constructor({ channel, players, exclude, mixer, failures, now, log, join = joinVoiceChannel }) {
     this.#channel = channel;
+    this.#players = players;
     this.#exclude = exclude;
     this.#mixer = mixer;
     this.#failures = failures;
@@ -34,6 +39,10 @@ export class Call {
       && state.id !== guild.client.user.id && !state.member?.user.bot && !this.#exclude.has(state.id));
   }
 
+  get #wanted() {
+    return this.#players.online > 0 && this.#people;
+  }
+
   /**
    * Whether the bot hears the channel. Someone may have moved it to another one, which must not be recorded.
    * Only Discord knows where it is: the connection names the wanted channel as soon as it asks to go back.
@@ -46,12 +55,12 @@ export class Call {
 
   get state() {
     if (this.recording) return State.SILENT;
-    return this.#people ? State.ABSENT : State.EMPTY;
+    return this.#wanted ? State.ABSENT : State.EMPTY;
   }
 
   /** Joins, leaves or joins again as needed. To be called regularly. */
   update() {
-    if (!this.#people) {
+    if (!this.#wanted) {
       this.leave();
       return;
     }

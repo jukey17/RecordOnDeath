@@ -2,7 +2,9 @@ package io.github.jukey17.recordondeath;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -16,10 +18,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -163,6 +167,122 @@ class VoiceTest {
 	void managesWithoutTheBot() throws Exception {
 		bot.stop(0);
 		assertWarning(files(10_000), "cannot connect");
+	}
+
+	/** Answers the number of players with this status, and returns what was asked for. */
+	private BlockingQueue<String> players(int status) {
+		BlockingQueue<String> requests = new LinkedBlockingQueue<>();
+		bot.createContext("/players", exchange -> {
+			try (exchange) {
+				exchange.sendResponseHeaders(status, -1);
+				requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
+			}
+		});
+		return requests;
+	}
+
+	/** Until the bot is told, because the answer to the request before may still be on its way. */
+	private static String tell(Voice voice, int players, BlockingQueue<String> requests) throws InterruptedException {
+		for (int i = 0; i < 1000; i++) {
+			voice.online(players);
+			String request = requests.poll(10, TimeUnit.MILLISECONDS);
+			if (request != null) {
+				return request;
+			}
+		}
+		return null;
+	}
+
+	@Test
+	void tellsHowManyPlay() throws Exception {
+		BlockingQueue<String> requests = players(204);
+		try (Voice voice = new Voice(url(), Duration.ofSeconds(10), warnings::add)) {
+			voice.online(0);
+			assertNull(requests.poll(200, TimeUnit.MILLISECONDS));
+			assertEquals("PUT /players?online=2", tell(voice, 2, requests));
+			assertEquals("PUT /players?online=1", tell(voice, 1, requests));
+			for (int i = 0; i < 20; i++) {
+				voice.online(1);
+				assertNull(requests.poll(10, TimeUnit.MILLISECONDS));
+			}
+		}
+		assertEquals("PUT /players?online=0", requests.poll(10, TimeUnit.SECONDS));
+		assertEquals(List.of(), warnings);
+	}
+
+	@Test
+	void warnsOnceThatTheBotDoesNotKnow() throws Exception {
+		BlockingQueue<String> requests = players(404);
+		try (Voice voice = new Voice(url(), Duration.ofSeconds(10), warnings::add)) {
+			tell(voice, 1, requests);
+			tell(voice, 2, requests);
+			tell(voice, 3, requests);
+		}
+		assertEquals(1, warnings.size(), warnings.toString());
+		assertTrue(warnings.getFirst().contains("the bot answered 404"), warnings.getFirst());
+	}
+
+	@Test
+	void tellsAgainAfterHalfAnAnswer() throws Exception {
+		BlockingQueue<String> requests = new LinkedBlockingQueue<>();
+		bot.createContext("/players", exchange -> {
+			requests.add(exchange.getRequestURI().toString());
+			exchange.sendResponseHeaders(500, 100);
+			exchange.getResponseBody().write(OGG);
+			exchange.getResponseBody().flush();
+		});
+		try (Voice voice = new Voice(url(), Duration.ofMillis(300), warnings::add)) {
+			assertEquals("/players?online=1", tell(voice, 1, requests));
+			assertEquals("/players?online=2", tell(voice, 2, requests));
+		}
+		assertEquals(1, warnings.size(), warnings.toString());
+		assertTrue(warnings.getFirst().contains("within 300 ms"), warnings.getFirst());
+	}
+
+	@Test
+	void finishesTellingThatNobodyPlaysBeforeTheStop() throws Exception {
+		BlockingQueue<String> begun = new LinkedBlockingQueue<>();
+		BlockingQueue<String> answered = new LinkedBlockingQueue<>();
+		bot.createContext("/players", exchange -> {
+			try (exchange) {
+				String request = exchange.getRequestURI().toString();
+				begun.add(request);
+				if (request.endsWith("=0")) {
+					Thread.sleep(300);
+				}
+				exchange.sendResponseHeaders(204, -1);
+				answered.add(request);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		});
+		long closing;
+		try (Voice voice = new Voice(url(), Duration.ofSeconds(10), warnings::add)) {
+			tell(voice, 1, begun);
+			assertEquals("/players?online=0", tell(voice, 0, begun));
+			closing = System.nanoTime();
+		}
+		assertTrue(System.nanoTime() - closing > 100_000_000, "did not wait");
+		assertEquals("/players?online=1", answered.poll(10, TimeUnit.SECONDS));
+		assertEquals("/players?online=0", answered.poll(10, TimeUnit.SECONDS));
+		assertEquals(List.of(), warnings);
+	}
+
+	@Test
+	void doesNotHoldUpTheStopWithoutTheBot() {
+		bot.createContext("/players", exchange -> {
+			try {
+				over.await();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		});
+		assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
+			try (Voice voice = new Voice(url(), Duration.ofSeconds(60), warnings::add)) {
+				voice.online(1);
+			}
+		});
+		assertEquals(List.of(), warnings);
 	}
 
 	@Test

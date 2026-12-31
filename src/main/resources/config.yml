@@ -7,6 +7,7 @@ replays-per-player: 50
 
 # Puts what was said in a Discord call into the replays, if the bot in voice/ of the repository of this plugin is
 # running. This is its address, for example http://127.0.0.1:8765/voice. Empty means that nothing is asked for.
+# The bot is also told how many players are online, because it is in the call only while someone plays.
 # Everyone in the call must agree to it: whoever gets a replay can hear them. Let the bot keep clearly more than the
 # seconds above with its VOICE_SECONDS, because a replay is longer than that, even more when the server is slow.
 voice-url: ''

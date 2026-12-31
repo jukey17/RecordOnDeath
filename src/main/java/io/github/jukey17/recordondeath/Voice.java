@@ -18,17 +18,30 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
-/** Gets what was said during a replay from the bot in voice/. A replay is never lost because of it, it only has no voice. */
+/**
+ * Gets what was said during a replay from the bot in voice/. A replay is never lost because of it, it only has no voice.
+ * Also tells the bot how many players there are, because it is in the call only while someone plays.
+ */
 final class Voice implements AutoCloseable {
 	/** As long as the longest replay is about 5 MB. */
 	private static final int MAX_BYTES = 10_000_000;
 	private static final int MAX_MESSAGE = 200;
+	/** The bot takes the server for stopped after 30 seconds. */
+	private static final Duration REPEAT = Duration.ofSeconds(10);
+	/** Delays the stop of the server. */
+	private static final Duration GOODBYE = Duration.ofSeconds(1);
 	private static final byte[] OGG = "OggS".getBytes(StandardCharsets.US_ASCII);
 
 	private final HttpClient client;
 	private final String url;
 	private final Duration timeout;
 	private final Consumer<String> warn;
+
+	private int told;
+	private long toldAt;
+	private CompletableFuture<Void> telling = CompletableFuture.completedFuture(null);
+	/** So that there is one warning, not one every 10 seconds. */
+	private volatile boolean unheard;
 
 	/**
 	 * @param url where the bot hands out the voices, without a query
@@ -87,6 +100,36 @@ final class Voice implements AutoCloseable {
 		});
 	}
 
+	/** Tells the bot how many players are on the server, if that is news to it. To be called regularly, on one thread. */
+	void online(int players) {
+		boolean known = players == told && (players == 0 || System.nanoTime() - toldAt < REPEAT.toNanos());
+		// One after the other, so that they arrive in this order.
+		if (!known && telling.isDone()) {
+			tell(players);
+		}
+	}
+
+	private void tell(int players) {
+		told = players;
+		toldAt = System.nanoTime();
+		HttpRequest request = HttpRequest.newBuilder(URI.create(url).resolve("players?online=" + players))
+				.PUT(HttpRequest.BodyPublishers.noBody()).build();
+		CompletableFuture<HttpResponse<Void>> exchange = client.sendAsync(request, HttpResponse.BodyHandlers.discarding());
+		telling = exchange.copy().orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS).thenAccept(response -> {
+			if (response.statusCode() != 204) {
+				throw new CompletionException(new IOException("the bot answered " + response.statusCode()));
+			}
+			unheard = false;
+		}).exceptionally(failure -> {
+			exchange.cancel(true);
+			if (!unheard) {
+				unheard = true;
+				warn.accept("the bot that records the voice chat does not know who plays, so it is not in the call: " + reason(failure));
+			}
+			return null;
+		});
+	}
+
 	/** In milliseconds since 1970. The two are the same, unless a later version asks for more than the replay shows. */
 	private static String times(long from, long to) {
 		String span = "{\"start\":" + from + ",\"end\":" + to + "}";
@@ -106,8 +149,19 @@ final class Voice implements AutoCloseable {
 		return line.substring(0, Math.min(MAX_MESSAGE, line.length())).replaceAll("\\p{Cntrl}", "?");
 	}
 
+	private void finishTelling() {
+		telling.copy().completeOnTimeout(null, GOODBYE.toMillis(), TimeUnit.MILLISECONDS).join();
+	}
+
+	/** Nobody plays any more. If the bot does not get to know it, it notices after a while. */
 	@Override
 	public void close() {
+		unheard = true; // no warning, the server stops
+		finishTelling();
+		if (told > 0) {
+			tell(0);
+			finishTelling();
+		}
 		client.shutdownNow();
 	}
 }

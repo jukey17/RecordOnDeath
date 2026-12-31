@@ -59,12 +59,13 @@ function setup(exclude = []) {
   const heard = [];
   const failures = new Failures();
   const voice = { number: 1, empty: 0 };
+  const players = { online: 1 };
   const call = new Call({
-    channel: { id: 'channel', guild }, exclude: new Set(exclude), failures, now: () => 0, log() {},
+    channel: { id: 'channel', guild }, players, exclude: new Set(exclude), failures, now: () => 0, log() {},
     mixer: { push: (user, packet) => heard.push(`${user}:${packet.payload}`), voice: () => voice, reset() {}, clear() {}, report: () => [] },
     join: (config) => connections[connections.push(new Connection(config)) - 1],
   });
-  return { call, connections, enter, failures, heard, people, voice };
+  return { call, connections, enter, failures, heard, people, players, voice };
 }
 
 test('is in the call only while someone to record is there', () => {
@@ -91,6 +92,27 @@ test('is in the call only while someone to record is there', () => {
   enter('steve');
   call.update();
   assert.equal(connections.length, 2);
+});
+
+test('is in the call only while someone plays', () => {
+  const { call, connections, enter, players } = setup();
+  players.online = 0;
+  enter('steve');
+  enter('me');
+  call.update();
+  assert.equal(connections.length, 0);
+  assert.equal(call.state, State.EMPTY);
+
+  players.online = 1;
+  assert.equal(call.state, State.ABSENT);
+  call.update();
+  connections[0].become(Status.Ready);
+  assert.equal(call.state, State.SILENT);
+
+  players.online = 0;
+  call.update();
+  assert.equal(connections[0].state.status, Status.Destroyed);
+  assert.equal(call.state, State.EMPTY);
 });
 
 test('joins again after it was disconnected or moved', (t) => {
