@@ -15,7 +15,7 @@ A [Paper](https://papermc.io/) plugin that saves a replay of the last moments be
 - The replay is saved a second after the death, so it shows the death itself. When the player leaves or the server stops earlier, it is saved at that moment.
 - It shows about the last minute, also when the player went to another dimension in the meantime.
 - Other plugins can wait until the replay is safe before they disconnect the player or stop the server.
-- The replays can be [turned into videos](#videos) on the server.
+- The replays can be [turned into videos](#videos) on the server, also with what was said in a [Discord call](#voice-chat).
 
 The replays can be watched with the client mod [Flashback](https://modrinth.com/project/flashback). The server needs no other plugin.
 
@@ -34,6 +34,7 @@ The replays are written to `plugins/RecordOnDeath/replays/<player>/` and named a
 | --- | --- | --- |
 | `seconds` | `60` | How much a replay shows at least before it is saved, from 5 to 600. It is up to 10 seconds longer |
 | `replays-per-player` | `50` | The oldest replays of a player beyond this number are deleted. `0` keeps all |
+| `voice-url` | | Address of the bot that records the [voice chat](#voice-chat) |
 
 ## Limits
 
@@ -77,6 +78,7 @@ Run the same command again whenever there are new replays, for example with a ti
 | `--back`, `--up`, `--pitch` | `4`, `0.5`, `0` | Blocks behind and above the eyes, and degrees further down, for `third` |
 | `--width`, `--height`, `--fps` | `1280`, `720`, `30` | |
 | `--bitrate` | `6000000` | Bits per second |
+| `--voice-volume`, `--game-volume` | `1`, `1` | Volume of the [voices](#voice-chat) and of the sounds of the game, from 0 to 10. `0.5` is half |
 | `--timeout` | `900` | Seconds for one replay |
 
 | Environment variable | Default | Description |
@@ -112,6 +114,55 @@ Cards of AMD and Intel work if the machine has the driver that comes with Linux.
 
 To choose one of several cards, set `RENDER_GPU` to its path, such as `/dev/dri/renderD129`.
 
+## Voice chat
+
+`voice/` is a bot that records a Discord call. It keeps the last two minutes in memory only. After each death, the plugin puts what was said during the replay into its zip. You hear it in the [videos](#videos), but not when you play the replay in Flashback. Players need nothing. No call is recorded unless you set this up.
+
+**Tell everyone in the call that it is recorded, and get their consent. Whoever gets a replay or a video can hear all of them.**
+
+The bot joins the voice channel only while someone is in it, and shows "Recording this call" as its status during that time. It adjusts everyone's voice to roughly the same volume and mixes them into one.
+
+### Setup
+
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications). On the Bot page, click Reset Token to create a token. No privileged intents are needed.
+2. Invite the bot to your Discord server by opening `https://discord.com/oauth2/authorize?client_id=<application ID>&scope=bot&permissions=1049600`. This requests View Channel and Connect permissions.
+3. Enable Developer Mode in Discord settings, then right-click the voice channel and copy its ID.
+4. Create a file named `voice.env` that only you can read, and put these two lines in it.
+
+   ```ini
+   DISCORD_TOKEN=<token>
+   VOICE_CHANNEL=<channel ID>
+   ```
+
+5. Build and run the bot.
+
+   ```bash
+   docker build -t record-on-death-voice voice
+   docker run -d --restart unless-stopped --name record-on-death-voice --env-file voice.env -p 127.0.0.1:8765:8765 record-on-death-voice
+   ```
+
+6. Add `voice-url: http://127.0.0.1:8765/voice` to `plugins/RecordOnDeath/config.yml` and restart the server.
+
+Treat the token like a password. If your Minecraft server also runs in a container, `127.0.0.1` does not reach the bot. Put both containers on the same Docker network and set `voice-url` to `http://record-on-death-voice:8765/voice`.
+
+These settings can be added to `voice.env`:
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `VOICE_SECONDS` | `120` | Seconds of audio the bot keeps, from 30 to 900. Keep it well above the length of a replay, which is `seconds` plus 10, or more when the server is slow |
+| `VOICE_EXCLUDE` | | User IDs of people who are not recorded, separated by commas |
+| `VOICE_DELAY_MS` | `200` | Milliseconds that a voice takes to reach the bot, from 0 to 3000. Raise it if the voices are late in the videos, lower it if they are early |
+
+### Limits
+
+- The bot has no authentication. Any user on the same machine can fetch recent audio. Keep the port bound to that machine only, as in the command above.
+- Voices of users in `VOICE_EXCLUDE` are still recorded if another person's microphone picks them up.
+- The first half second after the bot joins the call is not recorded.
+- If the bot does not respond within 5 seconds, the replay is saved without voice and a warning is logged on the server.
+- In a video, the voices and the sounds of the game end together, so they fit at the death. If the server fell behind during the replay, what was said before that is heard too early by the same time.
+- If the bot runs on a different machine, keep both clocks in sync. Any difference between the clocks shifts the voice by that amount.
+- Discord does not guarantee that bots can receive voice audio. Changes on Discord's side can break it.
+
 ## For other plugins
 
 Get `RecordOnDeath` from the ServicesManager to wait for the replays:
@@ -140,6 +191,7 @@ With Java 25, run the following. The jar is written to `build/libs/`. The first 
 ```bash
 ./gradlew build
 python3 -m unittest discover -s video/tests   # the tests of video/
+(cd voice && npm ci && npm test)              # the tests of voice/, with Node.js 24.17 or later
 ```
 
 `recorder/` is a library of its own that knows nothing about deaths: `ReplayRecorder` keeps the last moments of any player and saves them on request. The plugin in `src/` decides whom to record and when to save, and its jar contains the library.

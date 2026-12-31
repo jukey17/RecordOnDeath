@@ -15,7 +15,7 @@
 - 死亡の1秒後に保存するので、死亡の瞬間まで映ります。その前に切断したときやサーバーが止まるときは、その時点で保存します。
 - 直前の約1分が映ります。途中で別のディメンションへ移っていても途切れません。
 - ほかのプラグインは、リプレイの保存が確実になるまで、プレイヤーの切断やサーバーの停止を待てます。
-- リプレイをサーバーで[動画に変換](#動画にする)できます。
+- リプレイをサーバーで[動画に変換](#動画にする)できます。[Discordの通話の声](#ボイスチャットの声を入れる)も入れられます。
 
 リプレイは、クライアントmodの[Flashback](https://modrinth.com/project/flashback)で再生できます。サーバーにほかのプラグインは要りません。
 
@@ -34,6 +34,7 @@
 | --- | --- | --- |
 | `seconds` | `60` | リプレイに最低限残す、保存までの秒数。5から600まで。実際は最大で10秒長くなる |
 | `replays-per-player` | `50` | プレイヤーごとに残す本数。超えると古いものから消える。`0` ですべて残す |
+| `voice-url` | | [通話の声](#ボイスチャットの声を入れる)を録音するBotのアドレス |
 
 ## 制限
 
@@ -77,6 +78,7 @@ RENDER_GPU=1 video/render.sh plugins/RecordOnDeath/replays videos   # GPUあり
 | `--back`、`--up`、`--pitch` | `4`、`0.5`、`0` | `third` のときの、目の位置から後ろと上へのブロック数と、下へ向ける角度 |
 | `--width`、`--height`、`--fps` | `1280`、`720`、`30` | |
 | `--bitrate` | `6000000` | 1秒あたりのビット数 |
+| `--voice-volume`、`--game-volume` | `1`、`1` | [通話の声](#ボイスチャットの声を入れる)とゲームの音の大きさ。0から10まで。`0.5` で半分 |
 | `--timeout` | `900` | 1本にかける秒数の上限 |
 
 | 環境変数 | 既定 | 内容 |
@@ -112,6 +114,55 @@ AMDとIntelのGPUを、Linuxに付属するドライバーで使えます。試�
 
 GPUが複数あるときは、`RENDER_GPU` に `/dev/dri/renderD129` のようなパスを指定して選びます。
 
+## ボイスチャットの声を入れる
+
+`voice/` は、Discordの通話を録音するBotです。直近の2分間をメモリにだけ保ちます。死亡のたびに、プラグインが同じ区間の声をリプレイのzipに入れます。声は[動画](#動画にする)で聞こえます。Flashbackで直接再生したときは聞こえません。プレイヤー側に必要なものはありません。この設定をしない限り、通話は録音されません。
+
+**通話にいる全員に録音することを知らせ、同意を得てください。リプレイや動画を受け取った人は、全員の声を聞けます。**
+
+Botは、だれかがボイスチャンネルにいる間だけ参加します。参加している間は、ステータスに「Recording this call」と表示します。全員の声を、だいたい同じ大きさにそろえて1つに混ぜます。
+
+### 導入
+
+1. [Discord Developer Portal](https://discord.com/developers/applications)でアプリケーションを作ります。BotのページでReset Tokenを押してトークンを発行します。privileged intentは不要です。
+2. `https://discord.com/oauth2/authorize?client_id=<application ID>&scope=bot&permissions=1049600` を開いてDiscordサーバーに招待します。権限はView ChannelとConnectです。
+3. Discordの設定で開発者モードを有効にします。ボイスチャンネルを右クリックしてIDをコピーします。
+4. 自分だけが読めるファイル `voice.env` を作り、次の2行を書きます。
+
+   ```ini
+   DISCORD_TOKEN=<token>
+   VOICE_CHANNEL=<channel ID>
+   ```
+
+5. Botをビルドして動かします。
+
+   ```bash
+   docker build -t record-on-death-voice voice
+   docker run -d --restart unless-stopped --name record-on-death-voice --env-file voice.env -p 127.0.0.1:8765:8765 record-on-death-voice
+   ```
+
+6. `plugins/RecordOnDeath/config.yml` に `voice-url: http://127.0.0.1:8765/voice` を書き、サーバーを再起動します。
+
+トークンはパスワードと同じように扱ってください。Minecraftサーバーもコンテナで動いている場合、`127.0.0.1` では届きません。両方を同じDockerネットワークに入れ、`voice-url` を `http://record-on-death-voice:8765/voice` にします。
+
+`voice.env` には、次の任意の設定も書けます。
+
+| 設定 | 既定 | 内容 |
+| --- | --- | --- |
+| `VOICE_SECONDS` | `120` | Botが保つ秒数。30から900まで。リプレイの長さより十分に長くする。リプレイは `seconds` に10秒を足した長さで、サーバーの処理が遅いとさらに長い |
+| `VOICE_EXCLUDE` | | 録音しない人のユーザーID。カンマで区切る |
+| `VOICE_DELAY_MS` | `200` | 声がBotに届くまでのミリ秒。0から3000まで。動画で声が遅れて聞こえるなら増やし、早く聞こえるなら減らす |
+
+### 制限
+
+- Botに認証はありません。同じマシンの利用者は直近の通話を取り出せます。上のコマンドのとおり、ポートはそのマシンだけに公開してください。
+- `VOICE_EXCLUDE` の人の声も、ほかの人のマイクに入れば録音されます。
+- Botが通話に入ってから約0.5秒は録音できません。
+- Botが5秒以内に応答しないときは、リプレイは声なしで保存され、サーバーのログに警告が出ます。
+- 動画では声とゲーム音の終わりがそろうため、死亡の場面で合います。リプレイの途中でサーバーの処理が遅れたときは、それより前の声が、遅れた分だけ映像より早く聞こえます。
+- Botが別のマシンにあるときは、両方の時計を合わせてください。時計の差がそのまま声のずれになります。
+- Discordは、Botが音声を受信できることを保証していません。Discordの変更で動かなくなることがあります。
+
 ## ほかのプラグインから使う
 
 ServicesManagerから `RecordOnDeath` を取得すると、リプレイの保存を待てます。
@@ -140,6 +191,7 @@ Java 25で次を実行します。jarは `build/libs/` にできます。初回�
 ```bash
 ./gradlew build
 python3 -m unittest discover -s video/tests   # video/ のテスト
+(cd voice && npm ci && npm test)              # voice/ のテスト。Node.js 24.17以降が必要
 ```
 
 `recorder/` は、死亡のことを知らない独立したライブラリです。`ReplayRecorder` が、指定したプレイヤーの直前の様子を保ち、求められたときに保存します。誰を録画し、いつ保存するかは `src/` のプラグインが決めます。プラグインのjarには、このライブラリも入ります。

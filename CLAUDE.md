@@ -41,6 +41,8 @@ After a change to how the voice chat gets into the replays, also do this while y
 
 The Python tests start neither Docker nor Minecraft. After a change to anything in `video/` except its tests, also render a replay from the steps above as described under "Videos" in README.md. Success: exit code 0, and an MP4 that shows the death. This needs an x86-64 machine. Never publish the image.
 
+After a change to how the voice chat gets into the videos, render a replay of someone who talked with a second person while they died. Success: the log has a line with `voice:`, and everyone is heard, in time with the picture and along with the sounds of the game.
+
 ### Voice
 
 The tests in `voice/` start neither Docker nor a call. After a change to anything in `voice/` except its tests, also check it in a Discord call. **Everyone in it must agree to the recording first.**
